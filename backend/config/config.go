@@ -24,6 +24,7 @@ type Config struct {
 	JWTExpiry     time.Duration
 	UploadDir     string
 	MaxUploadSize int64
+	CORSOrigin    string
 }
 
 // Load reads environment variables (loading .env if present) and validates required values.
@@ -77,6 +78,11 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid MAX_UPLOAD_SIZE: %q", os.Getenv("MAX_UPLOAD_SIZE"))
 	}
 
+	corsOrigin := strings.TrimSpace(os.Getenv("CORS_ORIGIN"))
+	if corsOrigin == "" {
+		corsOrigin = "http://localhost:3000"
+	}
+
 	return &Config{
 		AppPort:       strings.TrimSpace(os.Getenv("APP_PORT")),
 		AppEnv:        strings.TrimSpace(os.Getenv("APP_ENV")),
@@ -89,6 +95,7 @@ func Load() (*Config, error) {
 		JWTExpiry:     jwtExpiry,
 		UploadDir:     strings.TrimSpace(os.Getenv("UPLOAD_DIR")),
 		MaxUploadSize: maxUploadSize,
+		CORSOrigin:    corsOrigin,
 	}, nil
 }
 

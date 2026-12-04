@@ -96,45 +96,48 @@ Used by Students (dropdown in `InternshipForm`) and Admins (`AdminCompanies`, `C
 
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
-| `GET` | `/api/v1/companies` | JWT | `student`, `mentor`, `admin` | List approved companies (`active` only for students/mentors; filterable for admin) |
-| `GET` | `/api/v1/companies/:id` | JWT | `student`, `mentor`, `admin` | Get company details |
-| `POST` | `/api/v1/companies` | JWT | `admin` | Create approved company |
-| `PUT` | `/api/v1/companies/:id` | JWT | `admin` | Update company details |
-| `PATCH` | `/api/v1/companies/:id/status` | JWT | `admin` | Activate or deactivate company (`is_active`) |
+| `GET` | `/api/v1/companies/active` | JWT | `student`, `mentor`, `admin` | List only active, approved companies |
+| `GET` | `/api/v1/admin/companies` | JWT | `admin` | List company directory with search, `is_active` filter, and pagination |
+| `GET` | `/api/v1/admin/companies/:id` | JWT | `admin` | Get company details |
+| `POST` | `/api/v1/admin/companies` | JWT | `admin` | Create approved company |
+| `PUT` | `/api/v1/admin/companies/:id` | JWT | `admin` | Update permitted company fields |
+| `PATCH` | `/api/v1/admin/companies/:id/status` | JWT | `admin` | Activate or deactivate company (`is_active`) |
 
-### `POST /api/v1/companies` & `PUT /api/v1/companies/:id`
+### `POST /api/v1/admin/companies` & `PUT /api/v1/admin/companies/:id`
 - **Request**:
 ```json
 {
   "name": "Acme Tech Pvt Ltd",
   "website": "https://acmetech.example.com",
   "location": "Bengaluru",
-  "description": "Cloud and enterprise software engineering."
+  "description": "Cloud and enterprise software engineering.",
+  "contact_details": "hr@acmetech.example.com"
 }
 ```
 
 ---
 
-## 5. Student Endpoints
+## 5. Student & Internship Endpoints
 
 All student endpoints derive `student_id` exclusively from the authenticated JWT and verify record ownership.
 
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
 | `GET` | `/api/v1/student/dashboard` | JWT | `student` | Summary metrics, status counts, upcoming dates, recent feedback |
-| `GET` | `/api/v1/internships` | JWT | `student`, `admin` | List internships (student sees own; admin sees all with filters) |
+| `GET` | `/api/v1/internships` | JWT | `admin` | List all active internships with pagination, search, status, company, student, mentor, and date filters |
+| `GET` | `/api/v1/internships/mine` | JWT | `student` | List authenticated student's internships (pagination, search, status filter, sorting) |
 | `POST` | `/api/v1/internships` | JWT | `student` | Create internship record (starts in `draft`) |
 | `GET` | `/api/v1/internships/:id` | JWT | `student`, `mentor`, `admin` | Get internship details (ownership/mapping checked) |
-| `PUT` | `/api/v1/internships/:id` | JWT | `student` | Update permitted fields (`company_id`, `role`, `start_date`, `end_date`, `description`) — never `lifecycle_status` |
+| `PUT` | `/api/v1/internships/:id` | JWT | `student` | Update permitted fields (`company_id`, `role_title`, `start_date`, `end_date`, `description`) in `draft` or `applied` status |
 | `POST` | `/api/v1/internships/:id/transition` | JWT | `student` | Transition lifecycle status (`apply`, `offer`, `join`, `complete`, `cancel`) |
-| `DELETE` | `/api/v1/internships/:id` | JWT | `student`, `admin` | Soft-delete internship (`status = '0'`) |
+| `DELETE` | `/api/v1/internships/:id` | JWT | `student`, `admin` | Soft-delete internship (`status = '0'`; students may delete only `draft`) |
 
 ### `POST /api/v1/internships`
 - **Request**:
 ```json
 {
   "company_id": 1,
-  "role": "Software Engineering Intern",
+  "role_title": "Software Engineering Intern",
   "start_date": "2026-06-01",
   "end_date": "2026-08-31",
   "description": "Backend API development in Go."
@@ -160,12 +163,14 @@ Allowed transitions:
 
 ## 6. Documents (File Uploads & Downloads)
 
-Supports offer letters (`offer`) and completion certificates (`completion`).
+Supports offer letters (`offer`) and completion certificates (`completion`). Files are stored privately; filesystem paths are never returned in API responses.
 
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
-| `POST` | `/api/v1/internships/:id/documents` | JWT | `student` | Upload offer or completion document (`multipart/form-data`: `type`, `file`) |
-| `GET` | `/api/v1/internships/:id/documents/:type` | JWT | `student`, `mentor`, `admin` | Download document (`offer` or `completion`) after ownership/mapping check |
+| `POST` | `/api/v1/internships/:id/offer-document` | JWT | `student` | Upload offer letter (`multipart/form-data`: `file` or `document`) |
+| `POST` | `/api/v1/internships/:id/completion-document` | JWT | `student` | Upload completion certificate (`multipart/form-data`: `file` or `document`) |
+| `GET` | `/api/v1/internships/:id/documents` | JWT | `student`, `mentor`, `admin` | List document metadata for an internship |
+| `GET` | `/api/v1/internships/:id/documents/:documentId` | JWT | `student`, `mentor`, `admin` | Download document after ownership/mapping check |
 
 ---
 
@@ -176,19 +181,17 @@ Weekly logs are allowed only when the internship's `lifecycle_status` is `joined
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
 | `GET` | `/api/v1/internships/:id/logs` | JWT | `student`, `mentor`, `admin` | List weekly logs for an internship |
-| `GET` | `/api/v1/logs` | JWT | `student` | List all weekly logs for the authenticated student |
-| `POST` | `/api/v1/internships/:id/logs` | JWT | `student` | Submit weekly log (`week_number`, `summary`, `tasks_completed`, `skills_learned`, `challenges`, `next_week_plan`) |
-| `PUT` | `/api/v1/logs/:id` | JWT | `student` | Resubmit a rejected weekly log |
-| `GET` | `/api/v1/mentor/logs` | JWT | `mentor` | List weekly logs from assigned students (filterable by `review_status`) |
-| `GET` | `/api/v1/mentor/logs/:id` | JWT | `mentor` | Get single weekly log details for review |
-| `POST` | `/api/v1/mentor/logs/:id/review` | JWT | `mentor` | Approve or reject weekly log (`decision`: `"approve" \| "reject"`, `remark` required on reject) |
+| `POST` | `/api/v1/internships/:id/logs` | JWT | `student` | Submit weekly log (`week_no`, `work_summary`, `tasks_completed`, `skills_learned`, `challenges`, `next_week_plan`) |
+| `PUT` | `/api/v1/logs/:id` | JWT | `student` | Resubmit a `rejected` weekly log in-place |
+| `GET` | `/api/v1/internships/mentor/pending-logs` | JWT | `mentor` | List `submitted` weekly logs from assigned students |
+| `POST` | `/api/v1/internships/logs/:logId/review` | JWT | `mentor`, `admin` | Approve or reject a `submitted` weekly log (`action`: `"approve" \| "reject"`, `remark` required on reject) |
 
 ### `POST /api/v1/internships/:id/logs`
 - **Request**:
 ```json
 {
-  "week_number": 1,
-  "summary": "Set up local dev environment and built initial API handlers.",
+  "week_no": 1,
+  "work_summary": "Set up local dev environment and built initial API handlers.",
   "tasks_completed": "Configured database migrations and health check.",
   "skills_learned": "Go, Gin, GORM, MySQL.",
   "challenges": "Understanding foreign key constraints.",
@@ -212,8 +215,8 @@ Weekly logs are allowed only when the internship's `lifecycle_status` is `joined
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
 | `GET` | `/api/v1/mentor/dashboard` | JWT | `mentor` | Metrics (assigned students, active internships, completed, pending reviews) & recent activity |
-| `GET` | `/api/v1/mentor/students` | JWT | `mentor` | List students assigned to the authenticated mentor |
-| `GET` | `/api/v1/mentor/students/:id` | JWT | `mentor` | View assigned student details, internship progress, logs, and review history |
+| `GET` | `/api/v1/mentor/students` | JWT | `mentor` | List students actively assigned to the authenticated mentor |
+| `GET` | `/api/v1/mentor/students/:studentId/internships` | JWT | `mentor` | View internships of an assigned student (enforces active mentor mapping) |
 
 ---
 
@@ -225,9 +228,11 @@ Weekly logs are allowed only when the internship's `lifecycle_status` is `joined
 | `GET` | `/api/v1/admin/users` | JWT | `admin` | List users (filter by `role`, `is_active`, search) |
 | `GET` | `/api/v1/admin/users/:id` | JWT | `admin` | View user details |
 | `POST` | `/api/v1/admin/users` | JWT | `admin` | Create user (`name`, `email`, `password`, `role`, `roll_number` / `department`) |
+| `PUT` | `/api/v1/admin/users/:id` | JWT | `admin` | Update permitted profile fields (`name`, `roll_number`, `department`) |
 | `PATCH` | `/api/v1/admin/users/:id/status` | JWT | `admin` | Activate or deactivate user account |
 | `GET` | `/api/v1/admin/mentor-mappings` | JWT | `admin` | List active mentor-to-student mappings |
 | `POST` | `/api/v1/admin/mentor-mappings` | JWT | `admin` | Assign mentor to student (`mentor_id`, `student_id`) |
+| `PUT` | `/api/v1/admin/mentor-mappings/:id` | JWT | `admin` | Update an active mentor-to-student mapping |
 | `DELETE` | `/api/v1/admin/mentor-mappings/:id` | JWT | `admin` | Soft-delete mentor mapping (`status = '0'`) |
 | `GET` | `/api/v1/admin/reports` | JWT | `admin` | Aggregated statistics (status breakdown, completion stats, company distribution, student progress) |
 | `GET` | `/api/v1/admin/reports/export` | JWT | `admin` | Export authorized internship report as CSV |

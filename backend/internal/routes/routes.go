@@ -18,7 +18,11 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	}
 
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	corsOrigin := "http://localhost:3000"
+	if cfg != nil && cfg.CORSOrigin != "" {
+		corsOrigin = cfg.CORSOrigin
+	}
+	router.Use(gin.Logger(), gin.Recovery(), middleware.SecurityAndCORSMiddleware(corsOrigin))
 
 	healthHandler := handlers.NewHealthHandler(db)
 	router.GET("/health", healthHandler.Check)
@@ -29,11 +33,44 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 		if db != nil && cfg != nil {
 			userRepo := repositories.NewUserRepository(db)
+			companyRepo := repositories.NewCompanyRepository(db)
+			internshipRepo := repositories.NewInternshipRepository(db)
+			mappingRepo := repositories.NewMentorMappingRepository(db)
+			docRepo := repositories.NewDocumentRepository(db)
+			logRepo := repositories.NewWeeklyLogRepository(db)
+			analyticsRepo := repositories.NewAnalyticsRepository(db)
+
 			authService := services.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
+			companyService := services.NewCompanyService(companyRepo)
+			internshipService := services.NewInternshipService(internshipRepo, companyRepo, mappingRepo)
+			lifecycleService := services.NewLifecycleService(internshipRepo, cfg.UploadDir, cfg.MaxUploadSize)
+			docService := services.NewDocumentService(docRepo, internshipRepo, mappingRepo, cfg.UploadDir, cfg.MaxUploadSize)
+			logService := services.NewWeeklyLogService(logRepo, internshipRepo, mappingRepo)
+			mappingService := services.NewMentorMappingService(mappingRepo, userRepo)
+			mentorService := services.NewMentorService(mappingRepo, internshipRepo, logRepo)
+			adminUserService := services.NewAdminUserService(userRepo)
+			analyticsService := services.NewAnalyticsService(analyticsRepo, internshipRepo)
+
 			authHandler := handlers.NewAuthHandler(authService)
+			companyHandler := handlers.NewCompanyHandler(companyService)
+			internshipHandler := handlers.NewInternshipHandler(internshipService, lifecycleService)
+			docHandler := handlers.NewDocumentHandler(docService)
+			logHandler := handlers.NewWeeklyLogHandler(logService)
+			mappingHandler := handlers.NewMentorMappingHandler(mappingService)
+			mentorHandler := handlers.NewMentorHandler(mentorService)
+			adminUserHandler := handlers.NewAdminUserHandler(adminUserService)
+			analyticsHandler := handlers.NewAnalyticsHandler(analyticsService)
+
 			authMiddleware := middleware.AuthMiddleware(cfg.JWTSecret)
 
 			RegisterAuthRoutes(v1, authHandler, authMiddleware)
+			RegisterCompanyRoutes(v1, companyHandler, authMiddleware)
+			RegisterInternshipRoutes(v1, internshipHandler, authMiddleware)
+			RegisterDocumentRoutes(v1, docHandler, authMiddleware)
+			RegisterWeeklyLogRoutes(v1, logHandler, authMiddleware)
+			RegisterMentorMappingRoutes(v1, mappingHandler, authMiddleware)
+			RegisterMentorRoutes(v1, mentorHandler, authMiddleware)
+			RegisterAdminAndDashboardRoutes(v1, adminUserHandler, analyticsHandler, authMiddleware)
 		}
 	}
 

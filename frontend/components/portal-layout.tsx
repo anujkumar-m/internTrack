@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronDown, ChevronLeft, CircleHelp, ClipboardCheck, FileChartColumn, FileText, GraduationCap, LayoutDashboard, LogIn, Menu, PanelLeftClose, Settings2, ShieldCheck, Users, X } from 'lucide-react'
+import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronDown, ChevronLeft, ClipboardCheck, FileChartColumn, FileText, GraduationCap, LayoutDashboard, LogIn, LogOut, Menu, PanelLeftClose, ShieldCheck, Users, X } from 'lucide-react'
+import { useAuth } from './auth-context'
 import './portal.css'
 
 export type PreviewRole = 'student' | 'mentor' | 'admin'
@@ -27,25 +28,37 @@ const navigation = {
 } as const
 const labels = { student: 'Student', mentor: 'Mentor', admin: 'Administrator' }
 
-function PortalSidebar({ role, close, collapsed }: { role: PreviewRole; close?: () => void; collapsed: boolean }) {
+function PortalSidebar({ role, mode, close, collapsed }: { role: PreviewRole; mode: 'app' | 'preview'; close?: () => void; collapsed: boolean }) {
+  const { user } = useAuth()
+  const basePrefix = `/${mode}/${role}`
   return <>
-    <div className="portal-brand"><Link className="brand" to="/preview/student/dashboard"><span className="brand-mark"><GraduationCap size={20}/></span>{!collapsed && <span>intern<span className="brand-accent">track</span><small>INTERNSHIP MANAGEMENT</small></span>}</Link>{close && <button className="portal-close" onClick={close} aria-label="Close navigation"><X size={20}/></button>}</div>
-    <div className="portal-side-body"><span className="portal-nav-caption">{collapsed ? 'MENU' : 'WORKSPACE'}</span><nav className="portal-nav" aria-label={`${labels[role]} preview navigation`}>{navigation[role].map(({ name, path, icon: Icon }) => <NavLink key={path} to={`/preview/${role}/${path}`} onClick={close} title={collapsed ? name : undefined} className={({ isActive }) => isActive ? 'portal-nav-link active' : 'portal-nav-link'}><Icon size={18}/>{!collapsed && <span>{name}</span>}</NavLink>)}</nav>
-      {!collapsed && <><span className="portal-nav-caption portal-resources">RESOURCES</span><Link className="portal-nav-link" to="/showcase" onClick={close}><Settings2 size={18}/><span>Design system</span></Link><Link className="portal-nav-link" to="/login" onClick={close}><CircleHelp size={18}/><span>Sign in</span></Link></>}
+    <div className="portal-brand"><Link className="brand" to={`${basePrefix}/dashboard`}><span className="brand-mark"><GraduationCap size={20}/></span>{!collapsed && <span>intern<span className="brand-accent">track</span><small>INTERNSHIP MANAGEMENT</small></span>}</Link>{close && <button className="portal-close" onClick={close} aria-label="Close navigation"><X size={20}/></button>}</div>
+    <div className="portal-side-body"><span className="portal-nav-caption">{collapsed ? 'MENU' : 'WORKSPACE'}</span><nav className="portal-nav" aria-label={`${labels[role]} navigation`}>{navigation[role].map(({ name, path, icon: Icon }) => <NavLink key={path} to={`${basePrefix}/${path}`} onClick={close} title={collapsed ? name : undefined} className={({ isActive }) => isActive ? 'portal-nav-link active' : 'portal-nav-link'}><Icon size={18}/>{!collapsed && <span>{name}</span>}</NavLink>)}</nav>
+      {!collapsed && !user && <><span className="portal-nav-caption portal-resources">ACCOUNT</span><Link className="portal-nav-link" to="/login" onClick={close}><LogIn size={18}/><span>Sign in</span></Link></>}
     </div>
-    {!collapsed && <div className="portal-side-note"><span><ShieldCheck size={18}/></span><div><strong>Preview workspace</strong><p>No account connected</p></div></div>}
+    {!collapsed && <div className="portal-side-note"><span><ShieldCheck size={18}/></span><div><strong>{mode === 'app' && user ? `${user.name || labels[role]}` : 'Preview workspace'}</strong><p>{mode === 'app' && user ? `Signed in as ${user.role}` : 'No account connected'}</p></div></div>}
   </>
 }
-export function PortalLayout({ role, children }: { role: PreviewRole; children: ReactNode }) {
+
+export function PortalLayout({ role, mode = 'app', children }: { role: PreviewRole; mode?: 'app' | 'preview'; children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  const { user, logout } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const page = navigation[role].find(item => location.pathname.startsWith(`/preview/${role}/${item.path}`))?.name || 'Overview'
+  const basePrefix = `/${mode}/${role}`
+  const page = navigation[role].find(item => location.pathname.startsWith(`${basePrefix}/${item.path}`))?.name || 'Overview'
+  const initials = (user?.name || labels[role]).split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()
+
+  async function handleLogout() {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
   return <div className={`portal-shell ${collapsed ? 'portal-collapsed' : ''}`}>
-    <aside className="portal-sidebar"><PortalSidebar role={role} collapsed={collapsed}/><button className="portal-collapse" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><PanelLeftClose size={16}/>{!collapsed && <><span>Collapse sidebar</span><ChevronLeft size={14}/></>}</button></aside>
-    {mobileOpen && <div className="portal-overlay" onClick={() => setMobileOpen(false)}><aside className="portal-mobile-sidebar" onClick={event => event.stopPropagation()}><PortalSidebar role={role} collapsed={false} close={() => setMobileOpen(false)}/></aside></div>}
-    <div className="portal-main"><header className="portal-topbar"><div className="portal-top-left"><button className="portal-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="portal-breadcrumb"><span>{labels[role]} workspace</span><span>/</span><strong>{page}</strong></div></div><div className="portal-top-right"><span className="portal-preview-tag"><span/> FRONTEND PREVIEW</span><label className="role-picker"><span className="sr-only">Choose a workspace preview</span><select value={role} onChange={event => navigate(`/preview/${event.target.value}/dashboard`)}><option value="student">Student view</option><option value="mentor">Mentor view</option><option value="admin">Admin view</option></select><ChevronDown size={14}/></label><Link className="portal-signin" to="/login"><LogIn size={16}/><span>Sign in</span></Link><span className="portal-avatar" aria-label="Guest">G</span></div></header><main className="portal-content">{children}</main></div>
+    <aside className="portal-sidebar"><PortalSidebar role={role} mode={mode} collapsed={collapsed}/><button className="portal-collapse" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><PanelLeftClose size={16}/>{!collapsed && <><span>Collapse sidebar</span><ChevronLeft size={14}/></>}</button></aside>
+    {mobileOpen && <div className="portal-overlay" onClick={() => setMobileOpen(false)}><aside className="portal-mobile-sidebar" onClick={event => event.stopPropagation()}><PortalSidebar role={role} mode={mode} collapsed={false} close={() => setMobileOpen(false)}/></aside></div>}
+    <div className="portal-main"><header className="portal-topbar"><div className="portal-top-left"><button className="portal-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="portal-breadcrumb"><span>{labels[role]} workspace</span><span>/</span><strong>{page}</strong></div></div><div className="portal-top-right">{mode === 'preview' ? <><span className="portal-preview-tag"><span/> FRONTEND PREVIEW</span><label className="role-picker"><span className="sr-only">Choose a workspace preview</span><select value={role} onChange={event => navigate(`/preview/${event.target.value}/dashboard`)}><option value="student">Student view</option><option value="mentor">Mentor view</option><option value="admin">Admin view</option></select><ChevronDown size={14}/></label><Link className="portal-signin" to="/login"><LogIn size={16}/><span>Sign in</span></Link><span className="portal-avatar" aria-label="Guest">G</span></> : <><span className="portal-preview-tag"><span/> {labels[role].toUpperCase()}</span><button type="button" className="portal-signin" onClick={() => void handleLogout()}><LogOut size={16}/><span>Sign out</span></button><span className="portal-avatar" title={user?.name || labels[role]}>{initials}</span></>}</div></header><main className="portal-content">{children}</main></div>
   </div>
 }
-export function PortalFooter() { return <footer className="portal-footer"><span>InternTrack <span className="footer-dot">·</span> Made for meaningful progress</span><span><FileChartColumn size={14}/> Frontend preview</span></footer> }
+export function PortalFooter() { return <footer className="portal-footer"><span>InternTrack <span className="footer-dot">·</span> Made for meaningful progress</span><span><FileChartColumn size={14}/> Connected to Go API</span></footer> }

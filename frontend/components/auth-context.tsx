@@ -27,14 +27,18 @@ export function AuthProvider({ adapter, children }: { adapter?: AuthAdapter; chi
     if (!adapter) throw new Error('Authentication is not connected.')
     await queryClient.cancelQueries()
     await adapter.login(credentials)
-    queryClient.clear()
     const user = await adapter.currentUser()
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== authQueryKey[0] })
     queryClient.setQueryData(authQueryKey, user)
     return user
   }
   async function logout() {
     if (!adapter) return
-    try { await adapter.logout() } finally { await queryClient.cancelQueries(); queryClient.clear(); queryClient.setQueryData(authQueryKey, null) }
+    try { await adapter.logout() } finally {
+      await queryClient.cancelQueries()
+      queryClient.removeQueries({ predicate: query => query.queryKey[0] !== authQueryKey[0] })
+      queryClient.setQueryData(authQueryKey, null)
+    }
   }
   async function refresh() {
     if (!adapter) return
