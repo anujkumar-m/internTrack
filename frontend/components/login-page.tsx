@@ -89,10 +89,11 @@ export function LoginPage() {
           void handleGoogleCredentialRef.current(response.credential)
         },
       })
+      const btnWidth = Math.min(390, Math.max(240, googleButtonRef.current.clientWidth || 340))
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: 'outline',
         size: 'large',
-        width: 390,
+        width: btnWidth,
         text: 'continue_with',
         shape: 'rectangular',
       })
