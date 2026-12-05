@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -8,21 +10,19 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var (
-	ErrFileTooLarge    = errors.New("uploaded file exceeds maximum permitted size")
-	ErrInvalidFileType = errors.New("unsupported file type; allowed types are PDF, PNG, and JPEG")
+	ErrFileTooLarge       = errors.New("uploaded file exceeds maximum permitted size")
+	ErrInvalidFileType    = errors.New("unsupported file type; only PDF files are allowed")
+	ErrStorageUnavailable = errors.New("storage service request failed")
 )
 
 var allowedExtensions = map[string]string{
-	".pdf":  "application/pdf",
-	".png":  "image/png",
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
+	".pdf": "application/pdf",
 }
 
 // SavedFileInfo contains metadata about a securely stored private file.
@@ -34,12 +34,37 @@ type SavedFileInfo struct {
 	FileSize         int64
 }
 
-// SavePrivateDocumentDetailed validates and stores a multipart file privately, returning full metadata.
-func SavePrivateDocumentDetailed(fileHeader *multipart.FileHeader, baseDir, subDir string, maxBytes int64) (*SavedFileInfo, error) {
+// DocumentStorage abstracts private document upload and download operations.
+type DocumentStorage interface {
+	Upload(ctx context.Context, fileHeader *multipart.FileHeader, subDir string) (*SavedFileInfo, error)
+	Download(ctx context.Context, objectPath string) (io.ReadCloser, string, int64, error)
+}
+
+// SupabaseStorage stores and retrieves private internship documents in a Supabase Storage bucket.
+type SupabaseStorage struct {
+	baseURL        string
+	serviceRoleKey string
+	bucket         string
+	maxBytes       int64
+	httpClient     *http.Client
+}
+
+// NewSupabaseStorage creates a DocumentStorage backed by Supabase Storage REST APIs.
+func NewSupabaseStorage(baseURL, serviceRoleKey, bucket string, maxBytes int64) *SupabaseStorage {
+	return &SupabaseStorage{
+		baseURL:        strings.TrimRight(baseURL, "/"),
+		serviceRoleKey: serviceRoleKey,
+		bucket:         bucket,
+		maxBytes:       maxBytes,
+		httpClient:     &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+func (s *SupabaseStorage) Upload(ctx context.Context, fileHeader *multipart.FileHeader, subDir string) (*SavedFileInfo, error) {
 	if fileHeader == nil {
 		return nil, errors.New("file is required")
 	}
-	if maxBytes > 0 && fileHeader.Size > maxBytes {
+	if s.maxBytes > 0 && fileHeader.Size > s.maxBytes {
 		return nil, ErrFileTooLarge
 	}
 
@@ -55,24 +80,26 @@ func SavePrivateDocumentDetailed(fileHeader *multipart.FileHeader, baseDir, subD
 	}
 	defer src.Close()
 
-	// Read header bytes for content-type sniffing.
-	sniffBuf := make([]byte, 512)
-	n, err := src.Read(sniffBuf)
-	if err != nil && !errors.Is(err, io.EOF) {
+	// Read bounded bytes and verify actual content signature.
+	limit := s.maxBytes + 1
+	if s.maxBytes <= 0 {
+		limit = 10*1024*1024 + 1
+	}
+	data, err := io.ReadAll(io.LimitReader(src, limit))
+	if err != nil {
 		return nil, fmt.Errorf("failed to read uploaded file: %w", err)
 	}
-	detectedMIME := http.DetectContentType(sniffBuf[:n])
+	if s.maxBytes > 0 && int64(len(data)) > s.maxBytes {
+		return nil, ErrFileTooLarge
+	}
+
+	sniffLen := len(data)
+	if sniffLen > 512 {
+		sniffLen = 512
+	}
+	detectedMIME := http.DetectContentType(data[:sniffLen])
 	if !strings.HasPrefix(detectedMIME, expectedMIME) {
 		return nil, ErrInvalidFileType
-	}
-
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("failed to reset file reader: %w", err)
-	}
-
-	targetDir := filepath.Join(baseDir, subDir)
-	if err := os.MkdirAll(targetDir, 0750); err != nil {
-		return nil, fmt.Errorf("failed to prepare upload directory: %w", err)
 	}
 
 	randBytes := make([]byte, 16)
@@ -80,41 +107,68 @@ func SavePrivateDocumentDetailed(fileHeader *multipart.FileHeader, baseDir, subD
 		return nil, fmt.Errorf("failed to generate safe filename: %w", err)
 	}
 	safeName := hex.EncodeToString(randBytes) + ext
-	destPath := filepath.Join(targetDir, safeName)
+	objectPath := strings.Trim(subDir, "/") + "/" + safeName
 
-	dst, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0640)
+	endpoint := fmt.Sprintf("%s/storage/v1/object/%s/%s", s.baseURL, s.bucket, objectPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create destination file: %w", err)
+		return nil, fmt.Errorf("failed to create storage upload request: %w", err)
 	}
-	defer dst.Close()
+	req.Header.Set("apikey", s.serviceRoleKey)
+	if !strings.HasPrefix(s.serviceRoleKey, "sb_secret_") {
+		req.Header.Set("Authorization", "Bearer "+s.serviceRoleKey)
+	}
+	req.Header.Set("Content-Type", expectedMIME)
+	req.Header.Set("x-upsert", "false")
 
-	// Enforce maxBytes while copying in case Size header was spoofed.
-	limited := io.LimitReader(src, maxBytes+1)
-	written, err := io.Copy(dst, limited)
+	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		_ = os.Remove(destPath)
-		return nil, fmt.Errorf("failed to write uploaded file: %w", err)
+		return nil, fmt.Errorf("%w: %v", ErrStorageUnavailable, err)
 	}
-	if maxBytes > 0 && written > maxBytes {
-		_ = os.Remove(destPath)
-		return nil, ErrFileTooLarge
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("%w: status %d: %s", ErrStorageUnavailable, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	return &SavedFileInfo{
 		OriginalFilename: filepath.Base(fileHeader.Filename),
 		StoredFilename:   safeName,
-		StoragePath:      filepath.ToSlash(filepath.Join(subDir, safeName)),
+		StoragePath:      objectPath,
 		MimeType:         expectedMIME,
-		FileSize:         written,
+		FileSize:         int64(len(data)),
 	}, nil
 }
 
-// SavePrivateDocument validates a multipart file's size, extension, and content signature,
-// then writes it to baseDir/subDir with a cryptographically random filename.
-func SavePrivateDocument(fileHeader *multipart.FileHeader, baseDir, subDir string, maxBytes int64) (string, error) {
-	info, err := SavePrivateDocumentDetailed(fileHeader, baseDir, subDir, maxBytes)
-	if err != nil {
-		return "", err
+func (s *SupabaseStorage) Download(ctx context.Context, objectPath string) (io.ReadCloser, string, int64, error) {
+	cleaned := strings.TrimLeft(filepath.ToSlash(filepath.Clean(objectPath)), "/")
+	if cleaned == "" || strings.Contains(cleaned, "..") {
+		return nil, "", 0, errors.New("invalid storage object path")
 	}
-	return info.StoragePath, nil
+
+	endpoint := fmt.Sprintf("%s/storage/v1/object/%s/%s", s.baseURL, s.bucket, cleaned)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("failed to create storage download request: %w", err)
+	}
+	req.Header.Set("apikey", s.serviceRoleKey)
+	if !strings.HasPrefix(s.serviceRoleKey, "sb_secret_") {
+		req.Header.Set("Authorization", "Bearer "+s.serviceRoleKey)
+	}
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("%w: %v", ErrStorageUnavailable, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		resp.Body.Close()
+		return nil, "", 0, fmt.Errorf("%w: status %d", ErrStorageUnavailable, resp.StatusCode)
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	return resp.Body, contentType, resp.ContentLength, nil
 }

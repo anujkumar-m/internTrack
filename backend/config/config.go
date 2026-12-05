@@ -13,18 +13,20 @@ import (
 
 // Config holds all validated runtime configuration loaded from environment variables.
 type Config struct {
-	AppPort       string
-	AppEnv        string
-	DBHost        string
-	DBPort        string
-	DBUser        string
-	DBPassword    string
-	DBName        string
-	JWTSecret     string
-	JWTExpiry     time.Duration
-	UploadDir     string
-	MaxUploadSize int64
-	CORSOrigin    string
+	AppPort                string
+	AppEnv                 string
+	DBHost                 string
+	DBPort                 string
+	DBUser                 string
+	DBPassword             string
+	DBName                 string
+	JWTSecret              string
+	JWTExpiry              time.Duration
+	MaxUploadSize          int64
+	SupabaseURL            string
+	SupabaseServiceRoleKey string
+	SupabaseStorageBucket  string
+	CORSOrigin             string
 }
 
 // Load reads environment variables (loading .env if present) and validates required values.
@@ -44,8 +46,10 @@ func Load() (*Config, error) {
 		"DB_NAME",
 		"JWT_SECRET",
 		"JWT_EXPIRY",
-		"UPLOAD_DIR",
 		"MAX_UPLOAD_SIZE",
+		"SUPABASE_URL",
+		"SUPABASE_SERVICE_ROLE_KEY",
+		"SUPABASE_STORAGE_BUCKET",
 	}
 
 	var missing []string
@@ -84,18 +88,20 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		AppPort:       strings.TrimSpace(os.Getenv("APP_PORT")),
-		AppEnv:        strings.TrimSpace(os.Getenv("APP_ENV")),
-		DBHost:        strings.TrimSpace(os.Getenv("DB_HOST")),
-		DBPort:        strings.TrimSpace(os.Getenv("DB_PORT")),
-		DBUser:        strings.TrimSpace(os.Getenv("DB_USER")),
-		DBPassword:    os.Getenv("DB_PASSWORD"),
-		DBName:        strings.TrimSpace(os.Getenv("DB_NAME")),
-		JWTSecret:     os.Getenv("JWT_SECRET"),
-		JWTExpiry:     jwtExpiry,
-		UploadDir:     strings.TrimSpace(os.Getenv("UPLOAD_DIR")),
-		MaxUploadSize: maxUploadSize,
-		CORSOrigin:    corsOrigin,
+		AppPort:                strings.TrimSpace(os.Getenv("APP_PORT")),
+		AppEnv:                 strings.TrimSpace(os.Getenv("APP_ENV")),
+		DBHost:                 strings.TrimSpace(os.Getenv("DB_HOST")),
+		DBPort:                 strings.TrimSpace(os.Getenv("DB_PORT")),
+		DBUser:                 strings.TrimSpace(os.Getenv("DB_USER")),
+		DBPassword:             os.Getenv("DB_PASSWORD"),
+		DBName:                 strings.TrimSpace(os.Getenv("DB_NAME")),
+		JWTSecret:              os.Getenv("JWT_SECRET"),
+		JWTExpiry:              jwtExpiry,
+		MaxUploadSize:          maxUploadSize,
+		SupabaseURL:            strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/"),
+		SupabaseServiceRoleKey: strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
+		SupabaseStorageBucket:  strings.TrimSpace(os.Getenv("SUPABASE_STORAGE_BUCKET")),
+		CORSOrigin:             corsOrigin,
 	}, nil
 }
 

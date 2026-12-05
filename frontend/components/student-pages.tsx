@@ -11,19 +11,28 @@ import { BlankState, DetailRow, MetricCard, PageIntro, Panel, PanelLink, Primary
 
 const base = '/app/student'
 
-function buildAllowedActions(status: LifecycleStatus): LifecycleAction[] {
+function calculateRequiredWeeks(startDate?: string, endDate?: string): number {
+  if (!startDate || !endDate) return 1
+  const start = new Date(startDate.slice(0, 10) + 'T00:00:00Z').getTime()
+  const end = new Date(endDate.slice(0, 10) + 'T00:00:00Z').getTime()
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return 1
+  const days = Math.floor((end - start) / 86400000) + 1
+  return Math.max(1, Math.ceil(days / 7))
+}
+
+function buildAllowedActions(status: LifecycleStatus, canComplete: boolean): LifecycleAction[] {
   const actions: LifecycleAction[] = []
   if (status === 'draft') {
     actions.push({ id: 'apply', label: 'Mark as applied', description: 'Record that you have submitted your application.' })
   }
   if (status === 'applied') {
-    actions.push({ id: 'offer', label: 'Record offer', description: 'Record that you have received an internship offer.', date: { label: 'Offer date (optional)', required: false }, document: { label: 'Offer letter (optional)', required: false, acceptedTypes: '.pdf,.png,.jpg,.jpeg' } })
+    actions.push({ id: 'offer', label: 'Record offer', description: 'Record that you have received an internship offer.', date: { label: 'Offer date', required: true }, document: { label: 'Offer letter (PDF only)', required: true, acceptedTypes: '.pdf', hint: 'Naming format: <RollNo>-ITO-<DD/MM/YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)' } })
   }
   if (status === 'offered') {
-    actions.push({ id: 'join', label: 'Join internship', description: 'Confirm your joining date and attach your offer letter.', date: { label: 'Joining date', required: true }, document: { label: 'Offer letter (required if not already uploaded)', required: false, acceptedTypes: '.pdf,.png,.jpg,.jpeg' } })
+    actions.push({ id: 'join', label: 'Join internship', description: 'Confirm your joining date and attach your offer letter.', date: { label: 'Joining date', required: true }, document: { label: 'Offer letter (PDF only)', required: true, acceptedTypes: '.pdf', hint: 'Naming format: <RollNo>-ITO-<DD/MM/YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)' } })
   }
-  if (status === 'joined') {
-    actions.push({ id: 'complete', label: 'Complete internship', description: 'Confirm completion date and attach your completion certificate.', date: { label: 'Completion date', required: true }, document: { label: 'Completion certificate (required if not already uploaded)', required: false, acceptedTypes: '.pdf,.png,.jpg,.jpeg' } })
+  if (status === 'joined' && canComplete) {
+    actions.push({ id: 'complete', label: 'Complete internship', description: 'Confirm completion date and attach your completion certificate.', date: { label: 'Completion date', required: true }, document: { label: 'Completion certificate (PDF only)', required: true, acceptedTypes: '.pdf', hint: 'Naming format: <RollNo>-ITC-<DD/MM/YYYY>.pdf (e.g. 7376232IT101-ITC-12/04/2026)' } })
   }
   if (status === 'draft' || status === 'applied' || status === 'offered' || status === 'joined') {
     actions.push({ id: 'cancel', label: 'Cancel internship', description: 'Provide a reason for cancelling this internship.', reason: { label: 'Cancellation reason', required: true } })
@@ -138,6 +147,12 @@ export function InternshipDetails() {
     queryFn: async () => (await api.get<ApiEnvelope<InternshipDocument[]>>(`/internships/${id}/documents`)).data.data,
   })
 
+  const { data: logs } = useQuery({
+    queryKey: ['internship-logs', id],
+    enabled: !!id,
+    queryFn: async () => (await api.get<ApiEnvelope<WeeklyLog[]>>(`/internships/${id}/logs`)).data.data,
+  })
+
   const deleteMutation = useMutation({
     mutationFn: async () => {
       await api.delete(`/internships/${id}`)
@@ -174,6 +189,14 @@ export function InternshipDetails() {
   const offerDoc = documents?.find(d => d.document_type === 'offer')
   const completionDoc = documents?.find(d => d.document_type === 'completion')
 
+  const requiredWeeks = internship ? calculateRequiredWeeks(internship.start_date, internship.end_date) : 1
+  const submittedWeeksSet = new Set((logs || []).filter(l => l.review_status !== 'rejected').map(l => l.week_no))
+  let completedWeeks = 0
+  for (let w = 1; w <= requiredWeeks; w++) {
+    if (submittedWeeksSet.has(w)) completedWeeks++
+  }
+  const allWeeksLogged = completedWeeks >= requiredWeeks
+
   return <>
     <Link className="portal-back" to={`${base}/internships`}><ArrowLeft size={16}/> Back to internships</Link>
     <PageIntro eyebrow="INTERNSHIP DETAILS" title={internship ? internship.role_title : 'Internship overview'} description="The details, documents, and milestones of your experience." action={internship && (internship.lifecycle_status === 'draft' || internship.lifecycle_status === 'applied') ? <div className="form-actions"><SecondaryLink to={`${base}/internships/edit?id=${internship.id}`}>Edit internship</SecondaryLink>{internship.lifecycle_status === 'draft' && <button type="button" className="portal-button secondary" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate()}>{deleteMutation.isPending ? 'Deleting…' : 'Delete draft'}</button>}</div> : undefined}/>
@@ -185,7 +208,16 @@ export function InternshipDetails() {
             <div><strong>{step[0].toUpperCase() + step.slice(1)}</strong><small>{index <= currentIdx ? 'Reached' : 'Pending'}</small></div>
           </div>
         ))}</div>
-        <LifecycleActions allowedActions={buildAllowedActions(internship.lifecycle_status)} onTransition={handleTransition}/>
+        {internship.lifecycle_status === 'joined' && !allWeeksLogged && (
+          <div className="soft-callout" style={{ marginBottom: '1rem' }}>
+            <span><Clock3 size={19}/></span>
+            <div>
+              <strong>Weekly logs required before completion ({completedWeeks} / {requiredWeeks} weeks submitted)</strong>
+              <p>Submit all {requiredWeeks} weekly log(s) based on your internship dates to unlock the Complete internship button. <Link className="panel-link" to={`${base}/logs/new`}>Submit weekly log</Link></p>
+            </div>
+          </div>
+        )}
+        <LifecycleActions allowedActions={buildAllowedActions(internship.lifecycle_status, allWeeksLogged)} onTransition={handleTransition}/>
       </Panel>
       <div className="dashboard-grid details-grid">
         <Panel title="Internship information" subtitle="The essentials, in one place.">
@@ -199,8 +231,8 @@ export function InternshipDetails() {
           <DetailRow label="Last updated" value={formatDate(internship.updated_at)}/>
         </Panel>
         <Panel title="Documents" subtitle="Important files for this internship.">
-          <div className="document-row"><span><FileText size={17}/></span><div><strong>Offer letter</strong><p>{offerDoc ? offerDoc.original_filename : 'Not uploaded yet'}</p></div></div>
-          <div className="document-row"><span><FileCheck2 size={17}/></span><div><strong>Completion certificate</strong><p>{completionDoc ? completionDoc.original_filename : 'Not uploaded yet'}</p></div></div>
+          <div className="document-row"><span><FileText size={17}/></span><div><strong>Offer letter</strong><p>{offerDoc ? offerDoc.original_filename : 'Not uploaded yet · Format: <RollNo>-ITO-<DD/MM/YYYY>.pdf'}</p></div></div>
+          <div className="document-row"><span><FileCheck2 size={17}/></span><div><strong>Completion certificate</strong><p>{completionDoc ? completionDoc.original_filename : 'Not uploaded yet · Format: <RollNo>-ITC-<DD/MM/YYYY>.pdf'}</p></div></div>
           <PanelLink to={`${base}/documents?internshipId=${internship.id}`}>Manage documents</PanelLink>
         </Panel>
       </div>
@@ -317,18 +349,19 @@ export function StudentDocuments() {
     )}
     <div className="document-cards">
       {[
-        { type: 'offer' as const, title: 'Offer letter', text: 'Your internship offer or joining document.', icon: FileText, existing: offerDoc },
-        { type: 'completion' as const, title: 'Completion certificate', text: 'Proof of your completed internship.', icon: FileCheck2, existing: completionDoc },
-      ].map(({ type, title, text, icon: Icon, existing }) => (
+        { type: 'offer' as const, title: 'Offer letter', text: 'Your internship offer or joining document.', formatHint: 'File name format: <RollNo>-ITO-<DD-MM-YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)', icon: FileText, existing: offerDoc },
+        { type: 'completion' as const, title: 'Completion certificate', text: 'Proof of your completed internship.', formatHint: 'File name format: <RollNo>-ITC-<DD-MM-YYYY>.pdf (e.g. 7376232IT101-ITC-12/04/2026)', icon: FileCheck2, existing: completionDoc },
+      ].map(({ type, title, text, formatHint, icon: Icon, existing }) => (
         <Panel key={type} title={title} subtitle={text}>
           <div className="upload-box">
             <Icon size={25}/>
             <strong>{existing ? existing.original_filename : 'No document uploaded'}</strong>
-            <p>{existing ? `${Math.round(existing.file_size / 1024)} KB · Uploaded ${formatDate(existing.created_at)}` : 'PDF, PNG, or JPEG up to 5 MB.'}</p>
+            <p>{existing ? `${Math.round(existing.file_size / 1024)} KB · Uploaded ${formatDate(existing.created_at)}` : 'PDF only, up to 5 MB.'}</p>
+            <p><small>{formatHint}</small></p>
             <div className="form-actions">
               <label className="portal-button secondary" style={{ cursor: activeId ? 'pointer' : 'not-allowed' }}>
-                <UploadCloud size={15}/> {uploadMutation.isPending ? 'Uploading…' : 'Upload file'}
-                <input type="file" hidden accept=".pdf,.png,.jpg,.jpeg" disabled={!activeId || uploadMutation.isPending} onChange={e => { const f = e.target.files?.[0]; if (f) uploadMutation.mutate({ type, file: f }) }}/>
+                <UploadCloud size={15}/> {uploadMutation.isPending ? 'Uploading…' : 'Upload PDF'}
+                <input type="file" hidden accept=".pdf" disabled={!activeId || uploadMutation.isPending} onChange={e => { const f = e.target.files?.[0]; if (f) uploadMutation.mutate({ type, file: f }) }}/>
               </label>
               {existing && <button type="button" className="portal-button primary" onClick={() => void downloadDoc(existing)}><Download size={15}/> Download</button>}
             </div>

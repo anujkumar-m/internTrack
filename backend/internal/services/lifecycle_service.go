@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -27,6 +28,7 @@ var (
 	ErrMissingOfferDocument       = errors.New("offer document is required before joining")
 	ErrMissingCompletionDocument  = errors.New("completion document is required before completing the internship")
 	ErrCancellationReasonRequired = errors.New("cancellation reason is required")
+	ErrIncompleteWeeklyLogs       = errors.New("all required weekly logs must be submitted before completing the internship")
 )
 
 // allowedTransitions maps (current lifecycle_status -> action -> next lifecycle_status).
@@ -67,16 +69,16 @@ type LifecycleService interface {
 
 type lifecycleService struct {
 	internshipRepo repositories.InternshipRepository
-	uploadDir      string
-	maxUploadSize  int64
+	logRepo        repositories.WeeklyLogRepository
+	storage        utils.DocumentStorage
 }
 
-// NewLifecycleService creates a LifecycleService with upload constraints and repository access.
-func NewLifecycleService(internshipRepo repositories.InternshipRepository, uploadDir string, maxUploadSize int64) LifecycleService {
+// NewLifecycleService creates a LifecycleService with storage and repository access.
+func NewLifecycleService(internshipRepo repositories.InternshipRepository, logRepo repositories.WeeklyLogRepository, storage utils.DocumentStorage) LifecycleService {
 	return &lifecycleService{
 		internshipRepo: internshipRepo,
-		uploadDir:      uploadDir,
-		maxUploadSize:  maxUploadSize,
+		logRepo:        logRepo,
+		storage:        storage,
 	}
 }
 
@@ -118,17 +120,21 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 		updates["applied_at"] = ts
 
 	case ActionOffer:
-		ts, err := parseOptionalTransitionDate(input.Date, now)
+		offerDate, err := parseRequiredTransitionDate(input.Date)
 		if err != nil {
 			return nil, err
 		}
-		updates["offered_at"] = ts
+		hasExistingOffer := internship.OfferLetterPath != nil && strings.TrimSpace(*internship.OfferLetterPath) != ""
+		if !hasExistingOffer && input.Document == nil {
+			return nil, ErrMissingOfferDocument
+		}
+		updates["offered_at"] = offerDate
 		if input.Document != nil {
-			relPath, err := utils.SavePrivateDocument(input.Document, s.uploadDir, "offers", s.maxUploadSize)
+			saved, err := s.storage.Upload(context.Background(), input.Document, "offers")
 			if err != nil {
 				return nil, err
 			}
-			updates["offer_letter_path"] = relPath
+			updates["offer_letter_path"] = saved.StoragePath
 		}
 
 	case ActionJoin:
@@ -141,11 +147,11 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 			return nil, ErrMissingOfferDocument
 		}
 		if input.Document != nil {
-			relPath, err := utils.SavePrivateDocument(input.Document, s.uploadDir, "offers", s.maxUploadSize)
+			saved, err := s.storage.Upload(context.Background(), input.Document, "offers")
 			if err != nil {
 				return nil, err
 			}
-			updates["offer_letter_path"] = relPath
+			updates["offer_letter_path"] = saved.StoragePath
 		}
 		updates["joined_at"] = joinDate
 
@@ -154,16 +160,19 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 		if err != nil {
 			return nil, err
 		}
+		if err := s.verifyAllWeeklyLogsSubmitted(internship); err != nil {
+			return nil, err
+		}
 		hasExistingCompletion := internship.CompletionDocPath != nil && strings.TrimSpace(*internship.CompletionDocPath) != ""
 		if !hasExistingCompletion && input.Document == nil {
 			return nil, ErrMissingCompletionDocument
 		}
 		if input.Document != nil {
-			relPath, err := utils.SavePrivateDocument(input.Document, s.uploadDir, "completion", s.maxUploadSize)
+			saved, err := s.storage.Upload(context.Background(), input.Document, "completion")
 			if err != nil {
 				return nil, err
 			}
-			updates["completion_doc_path"] = relPath
+			updates["completion_doc_path"] = saved.StoragePath
 		}
 		updates["completed_at"] = completeDate
 
@@ -210,4 +219,45 @@ func parseOptionalTransitionDate(raw string, fallback time.Time) (time.Time, err
 		return time.Time{}, ErrInvalidDateFormat
 	}
 	return parsed, nil
+}
+
+// RequiredWeeklyLogCount calculates the number of weeks between start_date and end_date (inclusive, minimum 1).
+func RequiredWeeklyLogCount(startDate, endDate *time.Time) int {
+	if startDate == nil || endDate == nil || endDate.Before(*startDate) {
+		return 1
+	}
+	days := int(endDate.Sub(*startDate).Hours()/24) + 1
+	if days < 1 {
+		return 1
+	}
+	return (days + 6) / 7
+}
+
+func (s *lifecycleService) verifyAllWeeklyLogsSubmitted(internship *models.Internship) error {
+	if s.logRepo == nil {
+		return nil
+	}
+	required := RequiredWeeklyLogCount(internship.StartDate, internship.EndDate)
+	logs, err := s.logRepo.ListByInternship(internship.ID)
+	if err != nil {
+		return err
+	}
+
+	submittedWeeks := make(map[uint]bool, len(logs))
+	for _, l := range logs {
+		if l.ReviewStatus != models.LogStatusRejected {
+			submittedWeeks[l.WeekNo] = true
+		}
+	}
+
+	completedCount := 0
+	for w := uint(1); w <= uint(required); w++ {
+		if submittedWeeks[w] {
+			completedCount++
+		}
+	}
+	if completedCount < required {
+		return fmt.Errorf("%w: %d of %d week(s) submitted", ErrIncompleteWeeklyLogs, completedCount, required)
+	}
+	return nil
 }

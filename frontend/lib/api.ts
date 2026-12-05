@@ -113,6 +113,19 @@ export type MentorMapping = {
   student?: BackendUser
 }
 
+export type WeeklyLogExtension = {
+  id: number
+  internship_id: number
+  student_id: number
+  week_no: number
+  extended_until: string
+  reason?: string
+  granted_by: number
+  created_at: string
+  student?: BackendUser
+  internship?: Internship
+}
+
 export type Paginated<T> = {
   items: T[]
   total: number

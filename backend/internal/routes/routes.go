@@ -6,6 +6,7 @@ import (
 	"interntrack-backend/internal/middleware"
 	"interntrack-backend/internal/repositories"
 	"interntrack-backend/internal/services"
+	"interntrack-backend/internal/utils"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -38,14 +39,17 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			mappingRepo := repositories.NewMentorMappingRepository(db)
 			docRepo := repositories.NewDocumentRepository(db)
 			logRepo := repositories.NewWeeklyLogRepository(db)
+			extRepo := repositories.NewWeeklyLogExtensionRepository(db)
 			analyticsRepo := repositories.NewAnalyticsRepository(db)
+
+			storage := utils.NewSupabaseStorage(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.SupabaseStorageBucket, cfg.MaxUploadSize)
 
 			authService := services.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
 			companyService := services.NewCompanyService(companyRepo)
 			internshipService := services.NewInternshipService(internshipRepo, companyRepo, mappingRepo)
-			lifecycleService := services.NewLifecycleService(internshipRepo, cfg.UploadDir, cfg.MaxUploadSize)
-			docService := services.NewDocumentService(docRepo, internshipRepo, mappingRepo, cfg.UploadDir, cfg.MaxUploadSize)
-			logService := services.NewWeeklyLogService(logRepo, internshipRepo, mappingRepo)
+			lifecycleService := services.NewLifecycleService(internshipRepo, logRepo, storage)
+			docService := services.NewDocumentService(docRepo, internshipRepo, mappingRepo, storage)
+			logService := services.NewWeeklyLogService(logRepo, internshipRepo, mappingRepo, extRepo)
 			mappingService := services.NewMentorMappingService(mappingRepo, userRepo)
 			mentorService := services.NewMentorService(mappingRepo, internshipRepo, logRepo)
 			adminUserService := services.NewAdminUserService(userRepo)
@@ -70,7 +74,7 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			RegisterWeeklyLogRoutes(v1, logHandler, authMiddleware)
 			RegisterMentorMappingRoutes(v1, mappingHandler, authMiddleware)
 			RegisterMentorRoutes(v1, mentorHandler, authMiddleware)
-			RegisterAdminAndDashboardRoutes(v1, adminUserHandler, analyticsHandler, authMiddleware)
+			RegisterAdminAndDashboardRoutes(v1, adminUserHandler, analyticsHandler, logHandler, authMiddleware)
 		}
 	}
 

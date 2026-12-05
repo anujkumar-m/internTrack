@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, Building2, ClipboardCheck, Download, GraduationCap, Plus, Users } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, formatDate, type AdminDashboardData, type AdminReportsData, type ApiEnvelope, type BackendUser, type Company, type Internship, type MentorMapping, type Paginated } from '@/lib/api'
+import { api, formatDate, type AdminDashboardData, type AdminReportsData, type ApiEnvelope, type BackendUser, type Company, type Internship, type MentorMapping, type Paginated, type WeeklyLogExtension } from '@/lib/api'
 import { getApiError } from '@/lib/api-errors'
 import { DataExplorer, type ExplorerRow } from './data-explorer'
 import { BlankState, DetailRow, Field, MetricCard, PageIntro, Panel, PanelLink, PrimaryLink, SecondaryLink, TextAreaField, TextField } from './portal-parts'
@@ -57,10 +57,41 @@ export function AdminDashboard() {
 }
 
 export function AdminInternships() {
+  const queryClient = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: ['admin-internships'],
     queryFn: async () => (await api.get<ApiEnvelope<Paginated<Internship>>>('/internships?page_size=50')).data.data,
   })
+  const { data: extensions } = useQuery({
+    queryKey: ['admin-log-extensions'],
+    queryFn: async () => (await api.get<ApiEnvelope<WeeklyLogExtension[]>>('/admin/log-extensions')).data.data,
+  })
+
+  const [extInternshipId, setExtInternshipId] = useState('')
+  const [extWeekNo, setExtWeekNo] = useState('')
+  const [extUntil, setExtUntil] = useState('')
+  const [extReason, setExtReason] = useState('')
+
+  const grantMutation = useMutation({
+    mutationFn: async () => {
+      await api.post('/admin/log-extensions', {
+        internship_id: Number(extInternshipId),
+        week_no: Number(extWeekNo),
+        extended_until: extUntil,
+        reason: extReason.trim() || undefined,
+      })
+    },
+    onSuccess: async () => {
+      toast.success('Weekly log extension granted.')
+      setExtWeekNo('')
+      setExtUntil('')
+      setExtReason('')
+      await queryClient.invalidateQueries({ queryKey: ['admin-log-extensions'] })
+    },
+    onError: err => toast.error(getApiError(err, 'Failed to grant extension.')),
+  })
+
+  const joinedInternships = (data?.items || []).filter(i => i.lifecycle_status === 'joined')
 
   const rows: ExplorerRow[] = (data?.items || []).map(item => ({
     id: String(item.id),
@@ -76,11 +107,47 @@ export function AdminInternships() {
     ],
   }))
 
+  function submitExtension(e: FormEvent) {
+    e.preventDefault()
+    if (!extInternshipId || !extWeekNo || !extUntil) {
+      toast.error('Select an internship, week number, and extended deadline date.')
+      return
+    }
+    grantMutation.mutate()
+  }
+
   return <>
     <PageIntro eyebrow="ADMIN WORKSPACE" title="All internships" description="Monitor internship progress across your institution."/>
     <Panel title="Internship records" subtitle="All active (non-deleted) internship records.">
       <DataExplorer available={!isLoading} rows={rows} searchLabel="Search students, companies or roles" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Student', 'Company', 'Role', 'Status', 'Start date', 'End date']} emptyTitle={isLoading ? 'Loading internships…' : 'No internship records'} emptyDescription="Student internship records will appear here once created."/>
     </Panel>
+    <div className="assignment-grid" style={{ marginTop: '1.5rem' }}>
+      <Panel title="Grant weekly log extension" subtitle="Allow a student to submit a missed weekly log after its deadline.">
+        <form className="portal-form single" onSubmit={submitExtension}>
+          <Field label="Joined internship">
+            <select className="portal-input" value={extInternshipId} onChange={e => setExtInternshipId(e.target.value)}>
+              <option value="">Select a joined internship</option>
+              {joinedInternships.map(i => (
+                <option key={i.id} value={String(i.id)}>{i.student?.name || `Student #${i.student_id}`} — {i.company?.name || `Company #${i.company_id}`} ({i.role_title})</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Week number"><TextField type="number" min={1} step={1} placeholder="e.g. 1" value={extWeekNo} onChange={e => setExtWeekNo(e.target.value)}/></Field>
+          <Field label="Extended until"><TextField type="date" value={extUntil} onChange={e => setExtUntil(e.target.value)}/></Field>
+          <Field label="Reason (optional)"><TextAreaField placeholder="Reason for extension" value={extReason} onChange={e => setExtReason(e.target.value)}/></Field>
+          <button type="submit" className="portal-button primary" disabled={grantMutation.isPending}>{grantMutation.isPending ? 'Granting…' : 'Grant extension'}</button>
+        </form>
+      </Panel>
+      <Panel title="Active log extensions" subtitle="Deadlines extended by administrators.">
+        {extensions?.length ? (
+          <div>{extensions.map(ext => (
+            <DetailRow key={ext.id} label={`${ext.student?.name || `Student #${ext.student_id}`} · Week ${ext.week_no}`} value={`Until ${formatDate(ext.extended_until)}`}/>
+          ))}</div>
+        ) : (
+          <BlankState icon={Users} title="No extensions granted" description="Granted weekly log extensions will appear here."/>
+        )}
+      </Panel>
+    </div>
   </>
 }
 

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -46,6 +47,7 @@ func (h *InternshipHandler) Create(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrCompanyNotApproved),
+			errors.Is(err, services.ErrMissingRequiredDate),
 			errors.Is(err, services.ErrInvalidDateFormat),
 			errors.Is(err, services.ErrInvalidDateRange):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
@@ -190,6 +192,7 @@ func (h *InternshipHandler) Update(c *gin.Context) {
 			utils.ErrorResponse(c, http.StatusForbidden, "You are not authorized to update this internship", "FORBIDDEN")
 		case errors.Is(err, services.ErrInternshipNotEditable),
 			errors.Is(err, services.ErrCompanyNotApproved),
+			errors.Is(err, services.ErrMissingRequiredDate),
 			errors.Is(err, services.ErrInvalidDateFormat),
 			errors.Is(err, services.ErrInvalidDateRange):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
@@ -294,10 +297,15 @@ func (h *InternshipHandler) Transition(c *gin.Context) {
 			errors.Is(err, services.ErrMissingOfferDocument),
 			errors.Is(err, services.ErrMissingCompletionDocument),
 			errors.Is(err, services.ErrCancellationReasonRequired),
+			errors.Is(err, services.ErrIncompleteWeeklyLogs),
 			errors.Is(err, utils.ErrFileTooLarge),
 			errors.Is(err, utils.ErrInvalidFileType):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		case errors.Is(err, utils.ErrStorageUnavailable):
+			slog.Error("Supabase storage error during transition", "internship_id", id, "error", err)
+			utils.ErrorResponse(c, http.StatusBadGateway, "Document storage failed; check Supabase Storage configuration and bucket", "STORAGE_ERROR")
 		default:
+			slog.Error("Lifecycle transition failed", "internship_id", id, "error", err)
 			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to transition internship status", "INTERNAL_ERROR")
 		}
 		return

@@ -1,10 +1,10 @@
 package services
 
 import (
+	"context"
 	"errors"
+	"io"
 	"mime/multipart"
-	"path/filepath"
-	"strings"
 
 	"interntrack-backend/internal/models"
 	"interntrack-backend/internal/repositories"
@@ -15,37 +15,34 @@ var ErrInvalidDocumentType = errors.New("invalid document type; must be offer or
 
 // DocumentService handles authorized upload and download of private internship documents.
 type DocumentService interface {
-	UploadDocument(internshipID, studentID uint64, docType string, file *multipart.FileHeader) (*models.InternshipDocument, error)
+	UploadDocument(ctx context.Context, internshipID, studentID uint64, docType string, file *multipart.FileHeader) (*models.InternshipDocument, error)
 	ListDocuments(internshipID, callerID uint64, callerRole string) ([]models.InternshipDocument, error)
-	GetDocumentForDownload(internshipID, docID, callerID uint64, callerRole string) (*models.InternshipDocument, string, error)
+	GetDocumentForDownload(ctx context.Context, internshipID, docID, callerID uint64, callerRole string) (*models.InternshipDocument, io.ReadCloser, string, int64, error)
 }
 
 type documentService struct {
 	docRepo        repositories.DocumentRepository
 	internshipRepo repositories.InternshipRepository
 	mappingRepo    repositories.MentorMappingRepository
-	uploadDir      string
-	maxUploadSize  int64
+	storage        utils.DocumentStorage
 }
 
-// NewDocumentService creates a DocumentService with repository access and upload constraints.
+// NewDocumentService creates a DocumentService with repository access and remote object storage.
 func NewDocumentService(
 	docRepo repositories.DocumentRepository,
 	internshipRepo repositories.InternshipRepository,
 	mappingRepo repositories.MentorMappingRepository,
-	uploadDir string,
-	maxUploadSize int64,
+	storage utils.DocumentStorage,
 ) DocumentService {
 	return &documentService{
 		docRepo:        docRepo,
 		internshipRepo: internshipRepo,
 		mappingRepo:    mappingRepo,
-		uploadDir:      uploadDir,
-		maxUploadSize:  maxUploadSize,
+		storage:        storage,
 	}
 }
 
-func (s *documentService) UploadDocument(internshipID, studentID uint64, docType string, file *multipart.FileHeader) (*models.InternshipDocument, error) {
+func (s *documentService) UploadDocument(ctx context.Context, internshipID, studentID uint64, docType string, file *multipart.FileHeader) (*models.InternshipDocument, error) {
 	var subDir string
 	switch docType {
 	case models.DocumentTypeOffer:
@@ -64,7 +61,7 @@ func (s *documentService) UploadDocument(internshipID, studentID uint64, docType
 		return nil, ErrForbiddenAccess
 	}
 
-	saved, err := utils.SavePrivateDocumentDetailed(file, s.uploadDir, subDir, s.maxUploadSize)
+	saved, err := s.storage.Upload(ctx, file, subDir)
 	if err != nil {
 		return nil, err
 	}
@@ -95,26 +92,22 @@ func (s *documentService) ListDocuments(internshipID, callerID uint64, callerRol
 	return s.docRepo.ListByInternship(internshipID)
 }
 
-func (s *documentService) GetDocumentForDownload(internshipID, docID, callerID uint64, callerRole string) (*models.InternshipDocument, string, error) {
+func (s *documentService) GetDocumentForDownload(ctx context.Context, internshipID, docID, callerID uint64, callerRole string) (*models.InternshipDocument, io.ReadCloser, string, int64, error) {
 	if err := s.authorizeInternshipRead(internshipID, callerID, callerRole); err != nil {
-		return nil, "", err
+		return nil, nil, "", 0, err
 	}
 
 	doc, err := s.docRepo.FindByIDAndInternship(docID, internshipID)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", 0, err
 	}
 
-	absBase, err := filepath.Abs(s.uploadDir)
+	stream, contentType, contentLength, err := s.storage.Download(ctx, doc.StoragePath)
 	if err != nil {
-		return nil, "", err
-	}
-	fullPath := filepath.Clean(filepath.Join(absBase, filepath.FromSlash(doc.StoragePath)))
-	if !strings.HasPrefix(fullPath, absBase+string(filepath.Separator)) {
-		return nil, "", repositories.ErrDocumentNotFound
+		return nil, nil, "", 0, err
 	}
 
-	return doc, fullPath, nil
+	return doc, stream, contentType, contentLength, nil
 }
 
 func (s *documentService) authorizeInternshipRead(internshipID, callerID uint64, callerRole string) error {

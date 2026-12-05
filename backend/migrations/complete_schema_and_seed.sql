@@ -142,6 +142,25 @@ CREATE TABLE IF NOT EXISTS internship_documents (
     INDEX idx_documents_internship_type_status (internship_id, document_type, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 7. Weekly Log Date Extensions (granted by admins for missed weeks)
+CREATE TABLE IF NOT EXISTS weekly_log_extensions (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    internship_id BIGINT UNSIGNED NOT NULL,
+    student_id BIGINT UNSIGNED NOT NULL,
+    week_number INT UNSIGNED NOT NULL,
+    extended_until DATE NOT NULL,
+    reason TEXT NULL,
+    granted_by BIGINT UNSIGNED NOT NULL,
+    status CHAR(1) NOT NULL DEFAULT '1' COMMENT '1 = active, 0 = soft-deleted',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_ext_internship FOREIGN KEY (internship_id) REFERENCES internships (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ext_student FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ext_granted_by FOREIGN KEY (granted_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    INDEX idx_ext_internship_week_status (internship_id, week_number, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 7. Development Seed Data (bcrypt hash for 'Password123!')
 INSERT INTO users (id, name, email, password_hash, role, roll_number, department, is_active, status) VALUES
     (1, 'Aarav Sharma', 'student1@interntrack.edu', '$2a$10$rLG0/.TeivHBvHtdh.4.XeOgNCJE0uqUtkuNtygCQMxqEhheV92Fa', 'student', 'CS2023001', 'Computer Science', TRUE, '1'),

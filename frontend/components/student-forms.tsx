@@ -68,6 +68,8 @@ export function InternshipForm({ edit = false }: { edit?: boolean }) {
     const next: typeof errors = {}
     if (!values.companyId) next.companyId = 'Select an approved company.'
     if (!values.role.trim()) next.role = 'Enter the internship role.'
+    if (!values.startDate) next.startDate = 'Select a start date.'
+    if (!values.endDate) next.endDate = 'Select an end date.'
     if (values.startDate && values.endDate && values.endDate < values.startDate) next.endDate = 'End date must be on or after the start date.'
     setErrors(next)
     if (Object.keys(next).length > 0) return
@@ -102,7 +104,8 @@ export function InternshipForm({ edit = false }: { edit?: boolean }) {
           </label>
           <label className="portal-field">
             <span>Start date</span>
-            <input className="portal-input" type="date" value={values.startDate} onChange={e => update('startDate', e.target.value)}/>
+            <input className="portal-input" type="date" required value={values.startDate} onChange={e => update('startDate', e.target.value)} aria-invalid={!!errors.startDate} aria-describedby={errors.startDate ? `${prefix}-start` : undefined}/>
+            <FieldError id={`${prefix}-start`} message={errors.startDate}/>
           </label>
           <label className="portal-field">
             <span>End date</span>
@@ -142,6 +145,19 @@ export function WeeklyLogForm() {
   const [errors, setErrors] = useState<Partial<Record<keyof WeeklyValues, string>>>({})
 
   const activeInternshipId = values.internshipId || (joinedInternships[0] ? String(joinedInternships[0].id) : '')
+  const activeInternship = joinedInternships.find(i => String(i.id) === activeInternshipId)
+
+  function getWeekRangeHint(): string {
+    if (!activeInternship?.start_date || !activeInternship?.end_date || !values.week) return 'Each week can only be submitted during its scheduled week unless an admin grants an extension.'
+    const weekNum = Number(values.week)
+    if (!Number.isSafeInteger(weekNum) || weekNum < 1) return ''
+    const start = new Date(activeInternship.start_date.slice(0, 10) + 'T00:00:00Z')
+    const end = new Date(activeInternship.end_date.slice(0, 10) + 'T00:00:00Z')
+    const wStart = new Date(start.getTime() + (weekNum - 1) * 7 * 86400000)
+    const wEnd = new Date(Math.min(end.getTime(), wStart.getTime() + 6 * 86400000))
+    if (wStart > end) return 'This week number is beyond your internship end date.'
+    return `Week ${weekNum} window: ${wStart.toISOString().slice(0, 10)} to ${wEnd.toISOString().slice(0, 10)} (submit Friday–Sunday only)`
+  }
 
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -217,6 +233,7 @@ export function WeeklyLogForm() {
             <label className="portal-field">
               <span>Week number</span>
               <input className="portal-input" type="number" min={1} step={1} placeholder="e.g. 1" value={values.week} onChange={e => update('week', e.target.value)} aria-invalid={!!errors.week} aria-describedby={errors.week ? `${prefix}-week` : undefined}/>
+              <small>{getWeekRangeHint()}</small>
               <FieldError id={`${prefix}-week`} message={errors.week}/>
             </label>
           </>}

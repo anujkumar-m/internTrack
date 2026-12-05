@@ -81,6 +81,9 @@ func (s *internshipService) CreateInternship(studentID uint64, input InternshipC
 	if err != nil {
 		return nil, err
 	}
+	if startDate == nil || endDate == nil {
+		return nil, ErrMissingRequiredDate
+	}
 
 	internship := &models.Internship{
 		StudentID:       studentID,
@@ -167,6 +170,9 @@ func (s *internshipService) UpdateInternship(id uint64, studentID uint64, input 
 	startDate, endDate, err := parseDateRange(input.StartDate, input.EndDate)
 	if err != nil {
 		return nil, err
+	}
+	if startDate == nil || endDate == nil {
+		return nil, ErrMissingRequiredDate
 	}
 
 	internship.CompanyID = company.ID

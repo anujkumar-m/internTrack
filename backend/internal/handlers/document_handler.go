@@ -2,8 +2,9 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
-	"os"
 
 	"interntrack-backend/internal/middleware"
 	"interntrack-backend/internal/models"
@@ -56,7 +57,7 @@ func (h *DocumentHandler) uploadByType(c *gin.Context, docType string) {
 		}
 	}
 
-	doc, err := h.docService.UploadDocument(internshipID, studentID, docType, file)
+	doc, err := h.docService.UploadDocument(c.Request.Context(), internshipID, studentID, docType, file)
 	if err != nil {
 		switch {
 		case errors.Is(err, repositories.ErrInternshipNotFound):
@@ -67,7 +68,11 @@ func (h *DocumentHandler) uploadByType(c *gin.Context, docType string) {
 			errors.Is(err, utils.ErrInvalidFileType),
 			errors.Is(err, services.ErrInvalidDocumentType):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		case errors.Is(err, utils.ErrStorageUnavailable):
+			slog.Error("Supabase storage upload failed", "internship_id", internshipID, "error", err)
+			utils.ErrorResponse(c, http.StatusBadGateway, "Document storage failed; check Supabase Storage configuration and bucket", "STORAGE_ERROR")
 		default:
+			slog.Error("Document upload failed", "internship_id", internshipID, "error", err)
 			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to upload document", "INTERNAL_ERROR")
 		}
 		return
@@ -124,7 +129,7 @@ func (h *DocumentHandler) Download(c *gin.Context) {
 		return
 	}
 
-	doc, fullPath, err := h.docService.GetDocumentForDownload(internshipID, docID, callerID, callerRole)
+	doc, stream, contentType, contentLength, err := h.docService.GetDocumentForDownload(c.Request.Context(), internshipID, docID, callerID, callerRole)
 	if err != nil {
 		switch {
 		case errors.Is(err, repositories.ErrInternshipNotFound),
@@ -137,12 +142,11 @@ func (h *DocumentHandler) Download(c *gin.Context) {
 		}
 		return
 	}
-
-	if _, err := os.Stat(fullPath); err != nil {
-		utils.ErrorResponse(c, http.StatusNotFound, "Document file not found", "NOT_FOUND")
-		return
-	}
+	defer stream.Close()
 
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.FileAttachment(fullPath, doc.OriginalFilename)
+	extraHeaders := map[string]string{
+		"Content-Disposition": fmt.Sprintf("attachment; filename=%q", doc.OriginalFilename),
+	}
+	c.DataFromReader(http.StatusOK, contentLength, contentType, stream, extraHeaders)
 }

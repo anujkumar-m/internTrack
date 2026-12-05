@@ -52,7 +52,11 @@ func (h *WeeklyLogHandler) Submit(c *gin.Context) {
 			utils.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT")
 		case errors.Is(err, services.ErrInternshipNotJoined),
 			errors.Is(err, services.ErrInvalidWeekNumber),
-			errors.Is(err, services.ErrWorkSummaryRequired):
+			errors.Is(err, services.ErrWorkSummaryRequired),
+			errors.Is(err, services.ErrWeekOutOfRange),
+			errors.Is(err, services.ErrWeekNotStarted),
+			errors.Is(err, services.ErrWeekDeadlinePassed),
+			errors.Is(err, services.ErrWeekdayNotAllowed):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
 		default:
 			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to submit weekly log", "INTERNAL_ERROR")
@@ -131,4 +135,46 @@ func (h *WeeklyLogHandler) Resubmit(c *gin.Context) {
 	}
 
 	utils.SuccessResponse(c, http.StatusOK, "Weekly log resubmitted successfully", log)
+}
+
+// GrantExtension handles POST /api/v1/admin/log-extensions.
+func (h *WeeklyLogHandler) GrantExtension(c *gin.Context) {
+	adminID, ok := middleware.GetAuthenticatedUserID(c)
+	if !ok {
+		utils.ErrorResponse(c, http.StatusUnauthorized, "Authentication required", "UNAUTHORIZED")
+		return
+	}
+
+	var input services.WeeklyLogExtensionInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.ErrorResponse(c, http.StatusBadRequest, "Invalid extension payload: "+err.Error(), "VALIDATION_ERROR")
+		return
+	}
+
+	ext, err := h.logService.GrantExtension(adminID, input)
+	if err != nil {
+		switch {
+		case errors.Is(err, repositories.ErrInternshipNotFound):
+			utils.ErrorResponse(c, http.StatusNotFound, "Internship not found", "NOT_FOUND")
+		case errors.Is(err, services.ErrWeekOutOfRange),
+			errors.Is(err, services.ErrInvalidDateFormat),
+			errors.Is(err, services.ErrInvalidExtensionDate):
+			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		default:
+			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to grant weekly log extension", "INTERNAL_ERROR")
+		}
+		return
+	}
+
+	utils.SuccessResponse(c, http.StatusCreated, "Weekly log extension granted", ext)
+}
+
+// ListExtensions handles GET /api/v1/admin/log-extensions.
+func (h *WeeklyLogHandler) ListExtensions(c *gin.Context) {
+	items, err := h.logService.ListExtensions()
+	if err != nil {
+		utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to retrieve weekly log extensions", "INTERNAL_ERROR")
+		return
+	}
+	utils.SuccessResponse(c, http.StatusOK, "Weekly log extensions retrieved", items)
 }
