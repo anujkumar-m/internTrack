@@ -1,26 +1,27 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, Building2, ClipboardCheck, Download, GraduationCap, Plus, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, Building2, ClipboardCheck, Download, GraduationCap, Loader2, Plus, Users } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, formatDate, type AdminDashboardData, type AdminReportsData, type ApiEnvelope, type BackendUser, type Company, type Internship, type MentorMapping, type Paginated, type TemporaryMentorRequest, type WeeklyLogExtension } from '@/lib/api'
 import { getApiError } from '@/lib/api-errors'
 import { DataExplorer, type ExplorerRow } from './data-explorer'
 import { InternshipDocumentsModal } from './internship-documents-modal'
-import { BlankState, DetailRow, Field, MetricCard, PageIntro, Panel, PanelLink, PrimaryLink, SecondaryLink, TextAreaField, TextField } from './portal-parts'
+import { BlankState, DashboardSkeleton, DetailRow, Field, LoadingSpinner, MetricCard, PageIntro, Panel, PanelLink, PrimaryLink, SecondaryLink, SkeletonBlock, TextAreaField, TextField } from './portal-parts'
 
 const base = '/app/admin'
 
 export function CompanyEdit() { return <CompanyForm edit/> }
 
 export function AdminDashboard() {
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['admin-dashboard'],
     queryFn: async () => (await api.get<ApiEnvelope<AdminDashboardData>>('/admin/dashboard')).data.data,
   })
 
   return <>
     <PageIntro eyebrow="ADMIN WORKSPACE" title="A clearer view of every journey." description="Keep your internship program connected, organized, and moving forward."/>
+    {isLoading ? <DashboardSkeleton/> : <>
     <div className="portal-metrics">
       <MetricCard icon={GraduationCap} label="Students" detail="Active student accounts" value={data?.total_students ?? '—'}/>
       <MetricCard icon={Users} label="Mentors" detail="Active mentor accounts" value={data?.total_mentors ?? '—'}/>
@@ -51,9 +52,154 @@ export function AdminDashboard() {
         <div className="small-empty"><span><Building2 size={19}/></span><div><strong>{data?.active_companies ?? 0} active company(ies)</strong><p>Manage organizations in the approved directory.</p></div></div>
       </Panel>
       <Panel title="Mentor assignments" subtitle="Bring students and mentors together." action={<PanelLink to={`${base}/assignments`}>Manage</PanelLink>}>
-        <div className="small-empty"><span><Users size={19}/></span><div><strong>Support every student</strong><p>Assign mentors to students and monitor progress.</p></div></div>
+        <div className="small-empty"><span><Users size={19}/></span><div><strong>Support every student</strong><p>Assign mentors after student offer approval, or <Link className="panel-link" to={`${base}/approvals`}>review pending approvals</Link>.</p></div></div>
       </Panel>
     </div>
+    </>}
+  </>
+}
+
+export function AdminApprovals() {
+  const queryClient = useQueryClient()
+  const [docModal, setDocModal] = useState<{ id: number; title: string } | null>(null)
+  const [offerRemarks, setOfferRemarks] = useState<Record<number, string>>({})
+  const [tempMentors, setTempMentors] = useState<Record<number, string>>({})
+  const [tempRemarks, setTempRemarks] = useState<Record<number, string>>({})
+
+  const { data: internshipsData, isLoading: loadingOffers } = useQuery({
+    queryKey: ['admin-internships', 'offered'],
+    queryFn: async () => (await api.get<ApiEnvelope<Paginated<Internship>>>('/internships?status=offered&page_size=50')).data.data,
+  })
+  const { data: tempRequests, isLoading: loadingTemp } = useQuery({
+    queryKey: ['admin-temporary-mentors'],
+    queryFn: async () => (await api.get<ApiEnvelope<TemporaryMentorRequest[]>>('/admin/temporary-mentor-requests')).data.data,
+  })
+  const { data: mentorsData } = useQuery({
+    queryKey: ['admin-users', 'mentor'],
+    queryFn: async () => (await api.get<ApiEnvelope<Paginated<BackendUser>>>('/admin/users?role=mentor&is_active=true&page_size=50')).data.data,
+  })
+
+  const offerMutation = useMutation({
+    mutationFn: async ({ id, action, remark }: { id: number; action: 'approve' | 'reject'; remark?: string }) => {
+      await api.post(`/admin/internships/${id}/offer-review`, { action, remark })
+    },
+    onSuccess: async () => {
+      toast.success('Student offer review saved.')
+      await queryClient.invalidateQueries({ queryKey: ['admin-internships'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-offered-unassigned'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
+    },
+    onError: err => toast.error(getApiError(err, 'Failed to review offer letter.')),
+  })
+
+  const tempMutation = useMutation({
+    mutationFn: async ({ id, action, temporary_mentor_id, remark }: { id: number; action: 'approve' | 'reject'; temporary_mentor_id?: number; remark?: string }) => {
+      await api.post(`/admin/temporary-mentor-requests/${id}/review`, { action, temporary_mentor_id, remark })
+    },
+    onSuccess: async () => {
+      toast.success('Temporary mentor request reviewed.')
+      await queryClient.invalidateQueries({ queryKey: ['admin-temporary-mentors'] })
+    },
+    onError: err => toast.error(getApiError(err, 'Failed to review temporary mentor request.')),
+  })
+
+  const offeredList = internshipsData?.items || []
+  const pendingOffers = offeredList.filter(i => i.offer_approval_status === 'pending')
+  const reviewedOffers = offeredList.filter(i => i.offer_approval_status === 'approved' || i.offer_approval_status === 'rejected')
+
+  const allTemp = tempRequests || []
+  const pendingTemp = allTemp.filter(r => r.request_status === 'pending')
+  const reviewedTemp = allTemp.filter(r => r.request_status === 'approved' || r.request_status === 'rejected')
+  const mentors = mentorsData?.items || []
+
+  return <>
+    <PageIntro eyebrow="ADMIN APPROVALS" title="Approvals & Mentor Allotment" description="Approve student offer letters before mentor assignment, and review mentor temporary allotment requests." action={<SecondaryLink to={`${base}/assignments`}>Go to Mentor assignments</SecondaryLink>}/>
+    <div className="portal-metrics">
+      <MetricCard icon={ClipboardCheck} label="Pending offer letters" detail="Awaiting offer approval" value={pendingOffers.length}/>
+      <MetricCard icon={Users} label="Pending temp requests" detail="Mentor coverage requests" value={pendingTemp.length}/>
+      <MetricCard icon={BriefcaseBusiness} label="Approved offers" detail="Ready for join & mentor" value={offeredList.filter(i => i.offer_approval_status === 'approved').length}/>
+      <MetricCard icon={GraduationCap} label="Approved temp allotments" detail="Active/past coverage" value={allTemp.filter(r => r.request_status === 'approved').length}/>
+    </div>
+
+    <div className="assignment-grid">
+      <Panel title="Student offer letter approvals" subtitle="Students cannot join or be assigned a mentor until their offer letter is approved.">
+        {loadingOffers ? <div style={{ display: 'grid', gap: '0.75rem' }}><LoadingSpinner label="Loading offer approvals…"/><SkeletonBlock lines={4}/></div> : pendingOffers.length === 0 ? (
+          <BlankState icon={ClipboardCheck} title="No pending offer letters" description="Uploaded student offer letters awaiting approval will appear here."/>
+        ) : (
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            {pendingOffers.map(item => (
+              <div key={item.id} style={{ padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                <DetailRow label="Student" value={`${item.student?.name || `Student #${item.student_id}`}${item.student?.roll_number ? ` (${item.student.roll_number})` : ''}`}/>
+                <DetailRow label="Company & role" value={`${item.company?.name || `Company #${item.company_id}`} · ${item.role_title}`}/>
+                <DetailRow label="Offered date" value={formatDate(item.offered_at || item.updated_at)}/>
+                <div style={{ display: 'grid', gap: '0.5rem', marginTop: '0.5rem' }}>
+                  <TextField placeholder="Remark (required if rejecting)" value={offerRemarks[item.id] || ''} onChange={e => setOfferRemarks(prev => ({ ...prev, [item.id]: e.target.value }))}/>
+                  <div className="form-actions">
+                    <button type="button" className="portal-button secondary" onClick={() => setDocModal({ id: item.id, title: `${item.student?.name || 'Student'} — Offer letter` })}>View PDF</button>
+                    <button type="button" className="portal-button secondary" disabled={offerMutation.isPending} onClick={() => {
+                      const r = (offerRemarks[item.id] || '').trim()
+                      if (!r) { toast.error('Enter a rejection remark.'); return }
+                      offerMutation.mutate({ id: item.id, action: 'reject', remark: r })
+                    }}>Reject</button>
+                    <button type="button" className="portal-button primary" disabled={offerMutation.isPending} onClick={() => offerMutation.mutate({ id: item.id, action: 'approve', remark: (offerRemarks[item.id] || '').trim() || undefined })}>Approve offer</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="Mentor temporary allotment requests" subtitle="Review requests from assigned mentors and allot a temporary mentor.">
+        {loadingTemp ? <div style={{ display: 'grid', gap: '0.75rem' }}><LoadingSpinner label="Loading mentor requests…"/><SkeletonBlock lines={4}/></div> : pendingTemp.length === 0 ? (
+          <BlankState icon={Users} title="No pending temporary requests" description="Temporary mentor allotment requests sent by mentors will appear here."/>
+        ) : (
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            {pendingTemp.map(req => (
+              <div key={req.id} style={{ padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                <DetailRow label="Student" value={req.student?.name || `Student #${req.student_id}`}/>
+                <DetailRow label="Requesting mentor" value={req.requesting_mentor?.name || `Mentor #${req.requesting_mentor_id}`}/>
+                <DetailRow label="Coverage dates" value={`${formatDate(req.start_date)} → ${formatDate(req.end_date)}`}/>
+                <DetailRow label="Reason" value={req.reason}/>
+                <div style={{ display: 'grid', gap: '0.5rem', marginTop: '0.5rem' }}>
+                  <select className="portal-input" value={tempMentors[req.id] || ''} onChange={e => setTempMentors(prev => ({ ...prev, [req.id]: e.target.value }))}>
+                    <option value="">Select temporary mentor to allot</option>
+                    {mentors.filter(m => m.id !== req.requesting_mentor_id).map(m => <option key={m.id} value={String(m.id)}>{m.name} ({m.email})</option>)}
+                  </select>
+                  <TextField placeholder="Remark (required if rejecting)" value={tempRemarks[req.id] || ''} onChange={e => setTempRemarks(prev => ({ ...prev, [req.id]: e.target.value }))}/>
+                  <div className="form-actions">
+                    <button type="button" className="portal-button secondary" disabled={tempMutation.isPending} onClick={() => {
+                      const r = (tempRemarks[req.id] || '').trim()
+                      if (!r) { toast.error('Enter a rejection remark.'); return }
+                      tempMutation.mutate({ id: req.id, action: 'reject', remark: r })
+                    }}>Reject</button>
+                    <button type="button" className="portal-button primary" disabled={!tempMentors[req.id] || tempMutation.isPending} onClick={() => tempMutation.mutate({ id: req.id, action: 'approve', temporary_mentor_id: Number(tempMentors[req.id]), remark: (tempRemarks[req.id] || '').trim() || undefined })}>Approve & Allot</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </div>
+
+    <div className="dashboard-grid" style={{ marginTop: '1.5rem' }}>
+      <Panel title="Reviewed student offers" subtitle="Recently approved or rejected offer letters." action={<PanelLink to={`${base}/assignments`}>Assign mentors</PanelLink>}>
+        {reviewedOffers.length ? (
+          <div>{reviewedOffers.map(item => (
+            <DetailRow key={item.id} label={`${item.student?.name || `Student #${item.student_id}`} · ${item.company?.name || ''}`} value={(item.offer_approval_status || '').toUpperCase()}/>
+          ))}</div>
+        ) : <BlankState icon={ClipboardCheck} title="No reviewed offers yet" description="Approved and rejected offers will appear here."/>}
+      </Panel>
+      <Panel title="Reviewed temporary allotments" subtitle="Recently approved or rejected mentor requests." action={<PanelLink to={`${base}/temporary-mentors`}>Manage all</PanelLink>}>
+        {reviewedTemp.length ? (
+          <div>{reviewedTemp.map(req => (
+            <DetailRow key={req.id} label={`${req.student?.name || `Student #${req.student_id}`} → ${req.temporary_mentor?.name || 'None'}`} value={req.request_status.toUpperCase()}/>
+          ))}</div>
+        ) : <BlankState icon={Users} title="No reviewed requests yet" description="Reviewed temporary mentor requests will appear here."/>}
+      </Panel>
+    </div>
+    <InternshipDocumentsModal internshipId={docModal?.id ?? null} title={docModal?.title} onClose={() => setDocModal(null)}/>
   </>
 }
 
@@ -141,7 +287,7 @@ export function AdminInternships() {
       <div key="docs" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
         <button type="button" className="panel-link" onClick={() => setDocModal({ id: item.id, title: `${item.student?.name || 'Student'} — ${item.role_title} documents` })}>View docs</button>
         {item.lifecycle_status === 'offered' && item.offer_approval_status === 'pending' && <>
-          <button type="button" className="portal-button primary" disabled={reviewOfferMutation.isPending} onClick={() => reviewOfferMutation.mutate({ id: item.id, action: 'approve' })}>Approve offer</button>
+          <button type="button" className="portal-button primary" disabled={reviewOfferMutation.isPending} onClick={() => reviewOfferMutation.mutate({ id: item.id, action: 'approve' })}>{reviewOfferMutation.isPending ? <><Loader2 size={14} className="spin-icon"/> Saving…</> : 'Approve offer'}</button>
           <button type="button" className="portal-button secondary" disabled={reviewOfferMutation.isPending} onClick={() => handleRejectOffer(item.id)}>Reject</button>
         </>}
       </div>,
@@ -172,7 +318,7 @@ export function AdminInternships() {
         <button type="button" className={`portal-button ${stageTab === 'offered_joined' ? 'primary' : 'secondary'}`} onClick={() => setStageTab('offered_joined')}>Offered / Joined ({offeredJoinedCount})</button>
         <button type="button" className={`portal-button ${stageTab === 'completed' ? 'primary' : 'secondary'}`} onClick={() => setStageTab('completed')}>Completed ({completedCount})</button>
       </div>
-      <DataExplorer available={!isLoading} rows={rows} searchLabel="Search students, roll numbers, companies or roles" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Student', 'Company', 'Role', 'Status', 'Start date', 'End date', 'Documents']} emptyTitle={isLoading ? 'Loading internships…' : 'No internship records'} emptyDescription="No student internships match this stage."/>
+      <DataExplorer available={!isLoading} loading={isLoading} rows={rows} searchLabel="Search students, roll numbers, companies or roles" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Student', 'Company', 'Role', 'Status', 'Start date', 'End date', 'Documents']} emptyTitle="No internship records" emptyDescription="No student internships match this stage."/>
     </Panel>
     <InternshipDocumentsModal internshipId={docModal?.id ?? null} title={docModal?.title} onClose={() => setDocModal(null)}/>
     <div className="assignment-grid" style={{ marginTop: '1.5rem' }}>
@@ -189,7 +335,7 @@ export function AdminInternships() {
           <Field label="Week number"><TextField type="number" min={1} step={1} placeholder="e.g. 1" value={extWeekNo} onChange={e => setExtWeekNo(e.target.value)}/></Field>
           <Field label="Extended until"><TextField type="date" value={extUntil} onChange={e => setExtUntil(e.target.value)}/></Field>
           <Field label="Reason (optional)"><TextAreaField placeholder="Reason for extension" value={extReason} onChange={e => setExtReason(e.target.value)}/></Field>
-          <button type="submit" className="portal-button primary" disabled={grantMutation.isPending}>{grantMutation.isPending ? 'Granting…' : 'Grant extension'}</button>
+          <button type="submit" className="portal-button primary" disabled={grantMutation.isPending}>{grantMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Granting…</> : 'Grant extension'}</button>
         </form>
       </Panel>
       <Panel title="Active log extensions" subtitle="Deadlines extended by administrators.">
@@ -227,7 +373,7 @@ export function AdminCompanies() {
   return <>
     <PageIntro eyebrow="ADMIN WORKSPACE" title="Companies" description="Manage the approved organizations in your internship program." action={<PrimaryLink to={`${base}/companies/new`}><Plus size={16}/> Add company</PrimaryLink>}/>
     <Panel title="Company directory" subtitle="Approved organizations available to students.">
-      <DataExplorer available={!isLoading} rows={rows} searchLabel="Search companies" statusOptions={['active', 'inactive']} headings={['Company', 'Website', 'Location', 'Status', 'Action']} emptyTitle={isLoading ? 'Loading companies…' : 'No companies found'} emptyDescription="Add an approved company to get started."/>
+      <DataExplorer available={!isLoading} loading={isLoading} rows={rows} searchLabel="Search companies" statusOptions={['active', 'inactive']} headings={['Company', 'Website', 'Location', 'Status', 'Action']} emptyTitle="No companies found" emptyDescription="Add an approved company to get started."/>
     </Panel>
   </>
 }
@@ -258,7 +404,7 @@ export function CompanyDetails() {
   return <>
     <Link className="portal-back" to={`${base}/companies`}><ArrowLeft size={16}/> Back to companies</Link>
     <PageIntro eyebrow="COMPANY MANAGEMENT" title={company?.name || 'Company details'} description="View and manage an approved company." action={company ? <SecondaryLink to={`${base}/companies/edit?id=${company.id}`}>Edit company</SecondaryLink> : undefined}/>
-    {isLoading ? <Panel title="Loading…"><p>Fetching company details…</p></Panel> : !company ? <BlankState title="Company not found" description="Select a company from the directory."/> : (
+    {isLoading ? <Panel title="Loading company…"><LoadingSpinner label="Fetching company details…"/><SkeletonBlock lines={4}/></Panel> : !company ? <BlankState title="Company not found" description="Select a company from the directory."/> : (
       <Panel title="Company information" subtitle="Details from the approved company directory.">
         <DetailRow label="Company name" value={company.name}/>
         <DetailRow label="Website" value={company.website || '—'}/>
@@ -268,7 +414,7 @@ export function CompanyDetails() {
         <DetailRow label="Status" value={company.is_active ? 'Active' : 'Inactive'}/>
         <div className="form-actions">
           <button type="button" className="portal-button secondary" disabled={toggleMutation.isPending} onClick={() => toggleMutation.mutate(!company.is_active)}>
-            {company.is_active ? 'Deactivate company' : 'Activate company'}
+            {toggleMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Updating…</> : company.is_active ? 'Deactivate company' : 'Activate company'}
           </button>
         </div>
       </Panel>
@@ -282,7 +428,7 @@ export function CompanyForm({ edit = false }: { edit?: boolean }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const { data: existing } = useQuery({
+  const { data: existing, isLoading: loadingExisting } = useQuery({
     queryKey: ['admin-company', editId],
     enabled: edit && !!editId,
     queryFn: async () => (await api.get<ApiEnvelope<Company>>(`/admin/companies/${editId}`)).data.data,
@@ -327,18 +473,22 @@ export function CompanyForm({ edit = false }: { edit?: boolean }) {
     <Link className="portal-back" to={`${base}/companies`}><ArrowLeft size={16}/> Back to companies</Link>
     <PageIntro eyebrow="COMPANY MANAGEMENT" title={edit ? 'Edit company' : 'Add a company'} description={edit ? 'Update company details.' : 'Create an organization in your approved company directory.'}/>
     <div className="form-layout">
-      <Panel title="Company details" subtitle="Information students see when registering internships.">
-        <form className="portal-form" onSubmit={submit}>
-          <Field label="Company name"><TextField placeholder="Enter company name" value={name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} required/></Field>
-          <Field label="Website"><TextField placeholder="https://example.com" type="url" value={website} onChange={e => setDraft(d => ({ ...d, website: e.target.value }))}/></Field>
-          <Field label="Location"><TextField placeholder="City or region" value={location} onChange={e => setDraft(d => ({ ...d, location: e.target.value }))}/></Field>
-          <Field label="Description" wide><TextAreaField placeholder="A short description of the company." value={description} onChange={e => setDraft(d => ({ ...d, description: e.target.value }))}/></Field>
-          <div className="form-actions">
-            <SecondaryLink to={`${base}/companies`}>Cancel</SecondaryLink>
-            <button type="submit" className="portal-button primary" disabled={saveMutation.isPending}>{saveMutation.isPending ? 'Saving…' : 'Save company'}</button>
-          </div>
-        </form>
-      </Panel>
+      {edit && loadingExisting ? (
+        <Panel title="Loading company…"><LoadingSpinner label="Fetching company details…"/><SkeletonBlock lines={4}/></Panel>
+      ) : (
+        <Panel title="Company details" subtitle="Information students see when registering internships.">
+          <form className="portal-form" onSubmit={submit}>
+            <Field label="Company name"><TextField placeholder="Enter company name" value={name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} required/></Field>
+            <Field label="Website"><TextField placeholder="https://example.com" type="url" value={website} onChange={e => setDraft(d => ({ ...d, website: e.target.value }))}/></Field>
+            <Field label="Location"><TextField placeholder="City or region" value={location} onChange={e => setDraft(d => ({ ...d, location: e.target.value }))}/></Field>
+            <Field label="Description" wide><TextAreaField placeholder="A short description of the company." value={description} onChange={e => setDraft(d => ({ ...d, description: e.target.value }))}/></Field>
+            <div className="form-actions">
+              <SecondaryLink to={`${base}/companies`}>Cancel</SecondaryLink>
+              <button type="submit" className="portal-button primary" disabled={saveMutation.isPending}>{saveMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Saving…</> : 'Save company'}</button>
+            </div>
+          </form>
+        </Panel>
+      )}
       <aside className="form-aside"><div className="tip-icon"><Building2 size={19}/></div><h3>A trusted directory</h3><p>Students select companies from this approved list.</p></aside>
     </div>
   </>
@@ -364,10 +514,75 @@ export function AdminUsers() {
   }))
 
   return <>
-    <PageIntro eyebrow="ADMIN WORKSPACE" title="Users" description="Find and manage the people in your internship program."/>
+    <PageIntro eyebrow="ADMIN WORKSPACE" title="Users" description="Find and manage the people in your internship program." action={<PrimaryLink to={`${base}/users/new`}><Plus size={16}/> Add user</PrimaryLink>}/>
     <Panel title="User directory" subtitle="Students, mentors, and administrators.">
-      <DataExplorer available={!isLoading} rows={rows} searchLabel="Search users" statusOptions={['student', 'mentor', 'admin']} headings={['Name', 'Email', 'Role', 'Status', 'Action']} emptyTitle={isLoading ? 'Loading users…' : 'No users found'} emptyDescription="User accounts will appear here."/>
+      <DataExplorer available={!isLoading} loading={isLoading} rows={rows} searchLabel="Search users" statusOptions={['student', 'mentor', 'admin']} headings={['Name', 'Email', 'Role', 'Status', 'Action']} emptyTitle="No users found" emptyDescription="User accounts will appear here."/>
     </Panel>
+  </>
+}
+
+export function UserForm() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<'student' | 'mentor' | 'admin'>('student')
+  const [rollNumber, setRollNumber] = useState('')
+  const [department, setDepartment] = useState('')
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      await api.post('/admin/users', {
+        name: name.trim(),
+        email: email.trim(),
+        role,
+        roll_number: role === 'student' && rollNumber.trim() ? rollNumber.trim() : undefined,
+        department: department.trim() || undefined,
+      })
+    },
+    onSuccess: async () => {
+      toast.success('User created successfully.')
+      await queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
+      navigate(`${base}/users`, { replace: true })
+    },
+    onError: err => toast.error(getApiError(err, 'Failed to create user.')),
+  })
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim() || !email.trim()) {
+      toast.error('Name and valid email are required.')
+      return
+    }
+    createMutation.mutate()
+  }
+
+  return <>
+    <Link className="portal-back" to={`${base}/users`}><ArrowLeft size={16}/> Back to users</Link>
+    <PageIntro eyebrow="USER MANAGEMENT" title="Add a user" description="Create a new student, mentor, or administrator account."/>
+    <div className="form-layout">
+      <Panel title="Account details" subtitle="Users can sign in using Google Sign-In with their registered email.">
+        <form className="portal-form" onSubmit={submit}>
+          <Field label="Full name"><TextField placeholder="Enter full name" value={name} onChange={e => setName(e.target.value)} required/></Field>
+          <Field label="Email address"><TextField type="email" placeholder="user@interntrack.edu" value={email} onChange={e => setEmail(e.target.value)} required/></Field>
+          <Field label="Role">
+            <select className="portal-input" value={role} onChange={e => setRole(e.target.value as 'student' | 'mentor' | 'admin')}>
+              <option value="student">Student</option>
+              <option value="mentor">Mentor</option>
+              <option value="admin">Admin</option>
+            </select>
+          </Field>
+          {role === 'student' && <Field label="Roll number"><TextField placeholder="e.g. 7376232IT101" value={rollNumber} onChange={e => setRollNumber(e.target.value)}/></Field>}
+          <Field label="Department"><TextField placeholder="e.g. Information Technology" value={department} onChange={e => setDepartment(e.target.value)}/></Field>
+          <div className="form-actions">
+            <SecondaryLink to={`${base}/users`}>Cancel</SecondaryLink>
+            <button type="submit" className="portal-button primary" disabled={createMutation.isPending}>{createMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Creating…</> : 'Create user'}</button>
+          </div>
+        </form>
+      </Panel>
+      <aside className="form-aside"><div className="tip-icon"><Users size={19}/></div><h3>Role-based access</h3><p>Students, mentors, and administrators receive workspace permissions matching their assigned role.</p></aside>
+    </div>
   </>
 }
 
@@ -397,7 +612,7 @@ export function UserDetails() {
   return <>
     <Link className="portal-back" to={`${base}/users`}><ArrowLeft size={16}/> Back to users</Link>
     <PageIntro eyebrow="USER MANAGEMENT" title={user?.name || 'User details'} description="View and manage account status."/>
-    {isLoading ? <Panel title="Loading…"><p>Fetching user details…</p></Panel> : !user ? <BlankState title="User not found" description="Select a user from the directory."/> : (
+    {isLoading ? <Panel title="Loading user…"><LoadingSpinner label="Fetching user details…"/><SkeletonBlock lines={4}/></Panel> : !user ? <BlankState title="User not found" description="Select a user from the directory."/> : (
       <Panel title="Account information" subtitle="Authorized administrator view.">
         <DetailRow label="Name" value={user.name}/>
         <DetailRow label="Email" value={user.email}/>
@@ -407,7 +622,7 @@ export function UserDetails() {
         <DetailRow label="Account status" value={user.is_active ? 'Active' : 'Inactive'}/>
         <div className="form-actions">
           <button type="button" className="portal-button secondary" disabled={toggleMutation.isPending} onClick={() => toggleMutation.mutate(!user.is_active)}>
-            {user.is_active ? 'Deactivate account' : 'Activate account'}
+            {toggleMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Updating…</> : user.is_active ? 'Deactivate account' : 'Activate account'}
           </button>
         </div>
       </Panel>
@@ -484,7 +699,7 @@ export function AdminAssignments() {
           {mentors.map(m => <option key={m.id} value={String(m.id)}>{m.name}</option>)}
         </select>
         <button type="button" className="portal-button primary" disabled={!offeredMentors[item.student_id] || assignMutation.isPending} onClick={() => assignMutation.mutate({ mentor_id: Number(offeredMentors[item.student_id]), student_id: item.student_id })}>
-          Assign
+          {assignMutation.isPending ? <><Loader2 size={14} className="spin-icon"/> Assigning…</> : 'Assign'}
         </button>
       </div>,
     ],
@@ -493,7 +708,7 @@ export function AdminAssignments() {
   return <>
     <PageIntro eyebrow="ADMIN WORKSPACE" title="Mentor assignments" description="Connect students with the mentors supporting their progress."/>
     <Panel title="Offered students needing a mentor" subtitle="Students with an active offer who do not yet have a mentor assigned." className="portal-single-panel">
-      <DataExplorer available={!loadingOffered} rows={offeredRows} searchLabel="Search offered students" headings={['Student', 'Roll number', 'Company', 'Role', 'Offered date', 'Assign mentor']} emptyTitle={loadingOffered ? 'Loading…' : 'All offered students have mentors'} emptyDescription="Students who reach offered status without a mentor will appear here."/>
+      <DataExplorer available={!loadingOffered} loading={loadingOffered} rows={offeredRows} searchLabel="Search offered students" headings={['Student', 'Roll number', 'Company', 'Role', 'Offered date', 'Assign mentor']} emptyTitle="All offered students have mentors" emptyDescription="Students who reach offered status without a mentor will appear here."/>
     </Panel>
     <div className="assignment-grid" style={{ marginTop: '1.5rem' }}>
       <Panel title="Create an assignment" subtitle="Choose a mentor and a student.">
@@ -514,7 +729,7 @@ export function AdminAssignments() {
               ))}
             </select>
           </Field>
-          <button type="submit" className="portal-button primary" disabled={assignMutation.isPending}>{assignMutation.isPending ? 'Assigning…' : 'Assign mentor'}</button>
+          <button type="submit" className="portal-button primary" disabled={assignMutation.isPending}>{assignMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Assigning…</> : 'Assign mentor'}</button>
         </form>
       </Panel>
       <Panel title="Existing assignments" subtitle="Active student and mentor mappings.">
@@ -522,7 +737,7 @@ export function AdminAssignments() {
           <div>{mappingsData.items.map(m => (
             <div key={m.id} className="detail-row">
               <span>{m.student?.name || `Student #${m.student_id}`} → <strong>{m.mentor?.name || `Mentor #${m.mentor_id}`}</strong></span>
-              <button type="button" className="panel-link" onClick={() => deleteMutation.mutate(m.id)}>Remove</button>
+              <button type="button" className="panel-link" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(m.id)}>{deleteMutation.isPending ? <Loader2 size={14} className="spin-icon"/> : null} Remove</button>
             </div>
           ))}</div>
         ) : (
@@ -623,7 +838,7 @@ export function AdminTemporaryMentors() {
       `${formatDate(r.start_date)} → ${formatDate(r.end_date)}`,
       r.request_status.toUpperCase(),
       r.reason,
-      <button key="rev" type="button" className="panel-link" disabled={revokeMutation.isPending} onClick={() => revokeMutation.mutate(r.id)}>Revoke</button>,
+      <button key="rev" type="button" className="panel-link" disabled={revokeMutation.isPending} onClick={() => revokeMutation.mutate(r.id)}>{revokeMutation.isPending ? <Loader2 size={14} className="spin-icon"/> : null} Revoke</button>,
     ],
   }))
 
@@ -647,7 +862,7 @@ export function AdminTemporaryMentors() {
           <Field label="Start date"><TextField type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required/></Field>
           <Field label="End date"><TextField type="date" value={endDate} onChange={e => setEndDate(e.target.value)} required/></Field>
           <Field label="Reason"><TextAreaField placeholder="Reason for temporary assignment" value={reason} onChange={e => setReason(e.target.value)} required/></Field>
-          <button type="submit" className="portal-button primary" disabled={directMutation.isPending}>{directMutation.isPending ? 'Assigning…' : 'Allocate temporary mentor'}</button>
+          <button type="submit" className="portal-button primary" disabled={directMutation.isPending}>{directMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Assigning…</> : 'Allocate temporary mentor'}</button>
         </form>
       </Panel>
       <Panel title="Pending mentor requests" subtitle="Requests sent by assigned mentors awaiting your review.">
@@ -667,7 +882,7 @@ export function AdminTemporaryMentors() {
                   <TextField placeholder="Remark (required if rejecting)" value={reviewRemarks[req.id] || ''} onChange={e => setReviewRemarks(prev => ({ ...prev, [req.id]: e.target.value }))}/>
                   <div className="form-actions">
                     <button type="button" className="portal-button secondary" disabled={reviewMutation.isPending} onClick={() => reviewMutation.mutate({ id: req.id, action: 'reject', remark: reviewRemarks[req.id] })}>Reject</button>
-                    <button type="button" className="portal-button primary" disabled={!reviewMentors[req.id] || reviewMutation.isPending} onClick={() => reviewMutation.mutate({ id: req.id, action: 'approve', temporary_mentor_id: Number(reviewMentors[req.id]), remark: reviewRemarks[req.id] })}>Approve & Allocate</button>
+                    <button type="button" className="portal-button primary" disabled={!reviewMentors[req.id] || reviewMutation.isPending} onClick={() => reviewMutation.mutate({ id: req.id, action: 'approve', temporary_mentor_id: Number(reviewMentors[req.id]), remark: reviewRemarks[req.id] })}>{reviewMutation.isPending ? <><Loader2 size={14} className="spin-icon"/> Saving…</> : 'Approve & Allocate'}</button>
                   </div>
                 </div>
               </div>
@@ -679,18 +894,20 @@ export function AdminTemporaryMentors() {
       </Panel>
     </div>
     <Panel title="All temporary mentor allocations" subtitle="Active and historical temporary assignments." className="portal-single-panel" >
-      <DataExplorer available={!isLoading} rows={allRows} searchLabel="Search temporary assignments" statusOptions={['pending', 'approved', 'rejected']} headings={['Student', 'Requested by', 'Temporary mentor', 'Dates', 'Status', 'Reason', 'Action']} emptyTitle={isLoading ? 'Loading…' : 'No temporary assignments'} emptyDescription="Temporary mentor allocations will appear here."/>
+      <DataExplorer available={!isLoading} loading={isLoading} rows={allRows} searchLabel="Search temporary assignments" statusOptions={['pending', 'approved', 'rejected']} headings={['Student', 'Requested by', 'Temporary mentor', 'Dates', 'Status', 'Reason', 'Action']} emptyTitle="No temporary assignments" emptyDescription="Temporary mentor allocations will appear here."/>
     </Panel>
   </>
 }
 
 export function AdminReports() {
-  const { data } = useQuery({
+  const [exporting, setExporting] = useState(false)
+  const { data, isLoading } = useQuery({
     queryKey: ['admin-reports'],
     queryFn: async () => (await api.get<ApiEnvelope<AdminReportsData>>('/admin/reports')).data.data,
   })
 
   async function exportCSV() {
+    setExporting(true)
     try {
       const res = await api.get<Blob>('/admin/reports/export', { responseType: 'blob' })
       const url = window.URL.createObjectURL(res.data)
@@ -701,12 +918,14 @@ export function AdminReports() {
       window.URL.revokeObjectURL(url)
     } catch (err) {
       toast.error(getApiError(err, 'Failed to export CSV.'))
+    } finally {
+      setExporting(false)
     }
   }
 
   return <>
-    <PageIntro eyebrow="ADMIN WORKSPACE" title="Reports" description="Program-wide internship analytics and exports." action={<button type="button" className="portal-button secondary" onClick={() => void exportCSV()}><Download size={16}/> Export CSV</button>}/>
-    <div className="report-grid">
+    <PageIntro eyebrow="ADMIN WORKSPACE" title="Reports" description="Program-wide internship analytics and exports." action={<button type="button" className="portal-button secondary" disabled={exporting} onClick={() => void exportCSV()}>{exporting ? <><Loader2 size={16} className="spin-icon"/> Exporting…</> : <><Download size={16}/> Export CSV</>}</button>}/>
+    {isLoading ? <DashboardSkeleton/> : <div className="report-grid">
       <Panel title="Internship status" subtitle="Breakdown of internships by lifecycle status.">
         {data?.status_distribution?.length ? (
           <div>{data.status_distribution.map(s => <DetailRow key={s.lifecycle_status} label={s.lifecycle_status.toUpperCase()} value={String(s.count)}/>)}</div>
@@ -730,6 +949,6 @@ export function AdminReports() {
           ))}</div>
         ) : <BlankState icon={BarChart3} title="No student data yet" description="Student summaries appear here."/>}
       </Panel>
-    </div>
+    </div>}
   </>
 }

@@ -6,6 +6,7 @@ export type AuthenticatedUser = { id: string; role: UserRole; name?: string }
 export type AuthAdapter = {
   currentUser: () => Promise<AuthenticatedUser | null>
   login: (credentials: { email: string; password: string }) => Promise<void>
+  loginWithGoogle?: (credential: string) => Promise<void>
   logout: () => Promise<void>
 }
 type AuthStatus = 'unconfigured' | 'loading' | 'authenticated' | 'unauthenticated' | 'error'
@@ -13,6 +14,7 @@ type AuthContextValue = {
   status: AuthStatus
   user: AuthenticatedUser | null
   login: (credentials: { email: string; password: string }) => Promise<AuthenticatedUser | null>
+  loginWithGoogle: (credential: string) => Promise<AuthenticatedUser | null>
   logout: () => Promise<void>
   refresh: () => Promise<void>
 }
@@ -32,6 +34,15 @@ export function AuthProvider({ adapter, children }: { adapter?: AuthAdapter; chi
     queryClient.setQueryData(authQueryKey, user)
     return user
   }
+  async function loginWithGoogle(credential: string) {
+    if (!adapter?.loginWithGoogle) throw new Error('Google Sign-In is not connected.')
+    await queryClient.cancelQueries()
+    await adapter.loginWithGoogle(credential)
+    const user = await adapter.currentUser()
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== authQueryKey[0] })
+    queryClient.setQueryData(authQueryKey, user)
+    return user
+  }
   async function logout() {
     if (!adapter) return
     try { await adapter.logout() } finally {
@@ -44,7 +55,7 @@ export function AuthProvider({ adapter, children }: { adapter?: AuthAdapter; chi
     if (!adapter) return
     await queryClient.invalidateQueries({ queryKey: authQueryKey })
   }
-  return <AuthContext.Provider value={{ status, user: status === 'authenticated' ? session.data ?? null : null, login, logout, refresh }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ status, user: status === 'authenticated' ? session.data ?? null : null, login, loginWithGoogle, logout, refresh }}>{children}</AuthContext.Provider>
 }
 export function useAuth() {
   const context = useContext(AuthContext)

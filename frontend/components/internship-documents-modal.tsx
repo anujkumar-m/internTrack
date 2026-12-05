@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { api, formatDate, type ApiEnvelope, type InternshipDocument } from '@/lib/api'
 import { getApiError } from '@/lib/api-errors'
 import { Modal } from './design-system'
-import { BlankState } from './portal-parts'
+import { BlankState, LoadingSpinner, SkeletonBlock } from './portal-parts'
 
 type Props = {
   internshipId: number | null
@@ -48,7 +48,7 @@ export function InternshipDocumentsModal({ internshipId, title = 'Uploaded docum
   return (
     <Modal open={internshipId !== null} onClose={onClose} title={title}>
       {isLoading ? (
-        <p>Loading uploaded documents…</p>
+        <div style={{ display: 'grid', gap: '0.75rem' }}><LoadingSpinner label="Loading uploaded documents…"/><SkeletonBlock lines={3}/></div>
       ) : !documents?.length ? (
         <BlankState icon={FileText} title="No documents uploaded" description="Offer letters and completion certificates uploaded for this internship will appear here."/>
       ) : (

@@ -19,6 +19,7 @@ const navigation = {
   ],
   admin: [
     { name: 'Overview', path: 'dashboard', icon: LayoutDashboard },
+    { name: 'Approvals', path: 'approvals', icon: ClipboardCheck },
     { name: 'All internships', path: 'internships', icon: BriefcaseBusiness },
     { name: 'Companies', path: 'companies', icon: Building2 },
     { name: 'Users', path: 'users', icon: Users },

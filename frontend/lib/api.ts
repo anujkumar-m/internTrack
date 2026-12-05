@@ -232,6 +232,15 @@ export const authAdapter: AuthAdapter = {
     window.localStorage.setItem(TOKEN_STORAGE_KEY, token)
   },
 
+  async loginWithGoogle(credential: string): Promise<void> {
+    const response = await api.post<ApiEnvelope<{ token: string; user: BackendUser }>>('/auth/google', { credential })
+    const token = response.data?.data?.token
+    if (!token) {
+      throw new Error('Authentication token missing from server response.')
+    }
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token)
+  },
+
   async logout(): Promise<void> {
     try {
       await api.post('/auth/logout')
@@ -239,6 +248,16 @@ export const authAdapter: AuthAdapter = {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY)
     }
   },
+}
+
+export type AuthConfigData = {
+  google_enabled: boolean
+  google_client_id: string
+}
+
+export async function fetchAuthConfig(): Promise<AuthConfigData> {
+  const response = await api.get<ApiEnvelope<AuthConfigData>>('/auth/config')
+  return response.data?.data ?? { google_enabled: false, google_client_id: '' }
 }
 
 export function formatDate(value?: string): string {

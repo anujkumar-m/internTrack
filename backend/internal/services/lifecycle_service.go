@@ -74,15 +74,23 @@ type lifecycleService struct {
 	internshipRepo repositories.InternshipRepository
 	logRepo        repositories.WeeklyLogRepository
 	docRepo        repositories.DocumentRepository
+	mappingRepo    repositories.MentorMappingRepository
 	storage        utils.DocumentStorage
 }
 
 // NewLifecycleService creates a LifecycleService with storage and repository access.
-func NewLifecycleService(internshipRepo repositories.InternshipRepository, logRepo repositories.WeeklyLogRepository, docRepo repositories.DocumentRepository, storage utils.DocumentStorage) LifecycleService {
+func NewLifecycleService(
+	internshipRepo repositories.InternshipRepository,
+	logRepo repositories.WeeklyLogRepository,
+	docRepo repositories.DocumentRepository,
+	mappingRepo repositories.MentorMappingRepository,
+	storage utils.DocumentStorage,
+) LifecycleService {
 	return &lifecycleService{
 		internshipRepo: internshipRepo,
 		logRepo:        logRepo,
 		docRepo:        docRepo,
+		mappingRepo:    mappingRepo,
 		storage:        storage,
 	}
 }
@@ -93,7 +101,7 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 		return nil, ErrInvalidAction
 	}
 
-	if callerRole != models.RoleStudent && callerRole != models.RoleAdmin {
+	if callerRole != models.RoleStudent && callerRole != models.RoleMentor && callerRole != models.RoleAdmin {
 		return nil, ErrForbiddenAccess
 	}
 
@@ -102,8 +110,22 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 		return nil, err
 	}
 
-	if callerRole == models.RoleStudent && internship.StudentID != callerID {
-		return nil, ErrForbiddenAccess
+	switch callerRole {
+	case models.RoleStudent:
+		if internship.StudentID != callerID {
+			return nil, ErrForbiddenAccess
+		}
+	case models.RoleMentor:
+		if action != ActionComplete {
+			return nil, ErrForbiddenAccess
+		}
+		assigned, err := s.mappingRepo.IsMentorAssignedToStudent(callerID, internship.StudentID)
+		if err != nil {
+			return nil, err
+		}
+		if !assigned {
+			return nil, ErrForbiddenAccess
+		}
 	}
 
 	nextStatus, ok := allowedTransitions[internship.LifecycleStatus][action]

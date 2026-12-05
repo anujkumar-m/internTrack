@@ -1,6 +1,8 @@
 package services
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"strings"
 
@@ -15,7 +17,7 @@ var ErrInvalidUserRole = errors.New("role must be student, mentor, or admin")
 type AdminCreateUserInput struct {
 	Name       string  `json:"name" binding:"required,min=2,max=150"`
 	Email      string  `json:"email" binding:"required,email,max=255"`
-	Password   string  `json:"password" binding:"required,min=8,max=128"`
+	Password   string  `json:"password" binding:"omitempty,min=8,max=128"`
 	Role       string  `json:"role" binding:"required"`
 	RollNumber *string `json:"roll_number" binding:"omitempty,max=64"`
 	Department *string `json:"department" binding:"omitempty,max=120"`
@@ -72,7 +74,16 @@ func (s *adminUserService) CreateUser(input AdminCreateUserInput) (*models.User,
 		return nil, err
 	}
 
-	hash, err := utils.HashPassword(input.Password)
+	rawPassword := strings.TrimSpace(input.Password)
+	if rawPassword == "" {
+		buf := make([]byte, 24)
+		if _, err := rand.Read(buf); err != nil {
+			return nil, err
+		}
+		rawPassword = hex.EncodeToString(buf)
+	}
+
+	hash, err := utils.HashPassword(rawPassword)
 	if err != nil {
 		return nil, err
 	}

@@ -17,7 +17,7 @@ func RegisterInternshipRoutes(v1 *gin.RouterGroup, internshipHandler *handlers.I
 		internships.GET("/mine", middleware.RoleMiddleware(models.RoleStudent), internshipHandler.ListMine)
 		internships.GET("/:id", middleware.RoleMiddleware(models.RoleStudent, models.RoleMentor, models.RoleAdmin), internshipHandler.GetByID)
 		internships.PUT("/:id", middleware.RoleMiddleware(models.RoleStudent), internshipHandler.Update)
-		internships.POST("/:id/transition", middleware.RoleMiddleware(models.RoleStudent, models.RoleAdmin), internshipHandler.Transition)
+		internships.POST("/:id/transition", middleware.RoleMiddleware(models.RoleStudent, models.RoleMentor, models.RoleAdmin), internshipHandler.Transition)
 		internships.DELETE("/:id", middleware.RoleMiddleware(models.RoleStudent, models.RoleAdmin), internshipHandler.Delete)
 	}
 }

@@ -1,11 +1,11 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, BriefcaseBusiness, ListChecks } from 'lucide-react'
+import { ArrowLeft, BriefcaseBusiness, ListChecks, Loader2 } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, type ApiEnvelope, type Company, type Internship, type Paginated } from '@/lib/api'
 import { getApiError } from '@/lib/api-errors'
-import { PageIntro, Panel, SecondaryLink } from './portal-parts'
+import { LoadingSpinner, PageIntro, Panel, SecondaryLink, SkeletonBlock } from './portal-parts'
 import './form-feedback.css'
 
 const base = '/app/student'
@@ -20,12 +20,12 @@ export function InternshipForm({ edit = false }: { edit?: boolean }) {
   const editId = params.get('id') || ''
   const queryClient = useQueryClient()
 
-  const { data: companies } = useQuery({
+  const { data: companies, isLoading: loadingCompanies } = useQuery({
     queryKey: ['active-companies'],
     queryFn: async () => (await api.get<ApiEnvelope<Company[]>>('/companies/active')).data.data,
   })
 
-  const { data: existing } = useQuery({
+  const { data: existing, isLoading: loadingExisting } = useQuery({
     queryKey: ['internship', editId],
     enabled: edit && !!editId,
     queryFn: async () => (await api.get<ApiEnvelope<Internship>>(`/internships/${editId}`)).data.data,
@@ -88,6 +88,9 @@ export function InternshipForm({ edit = false }: { edit?: boolean }) {
     <PageIntro eyebrow={edit ? 'EDIT INTERNSHIP' : 'NEW INTERNSHIP'} title={edit ? 'Edit internship' : 'Add an internship'} description={edit ? 'Update the details permitted for this internship.' : 'Register an internship from the approved company directory.'}/>
     <div className="form-layout">
       <Panel title="Internship details" subtitle="Start with the essentials. You can manage status transitions afterwards.">
+        {loadingCompanies || (edit && loadingExisting) ? (
+          <div style={{ display: 'grid', gap: '0.75rem' }}><LoadingSpinner label="Loading internship form…"/><SkeletonBlock lines={5}/></div>
+        ) : (
         <form className="portal-form" onSubmit={submit} noValidate>
           <label className="portal-field">
             <span>Company</span>
@@ -118,9 +121,10 @@ export function InternshipForm({ edit = false }: { edit?: boolean }) {
           </label>
           <div className="form-actions">
             <SecondaryLink to={`${base}/internships`}>Cancel</SecondaryLink>
-            <button className="portal-button primary" type="submit" disabled={saveMutation.isPending}>{saveMutation.isPending ? 'Saving…' : 'Save internship'}</button>
+            <button className="portal-button primary" type="submit" disabled={saveMutation.isPending}>{saveMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Saving…</> : 'Save internship'}</button>
           </div>
         </form>
+        )}
       </Panel>
       <aside className="form-aside"><div className="tip-icon"><BriefcaseBusiness size={19}/></div><h3>A good place to start</h3><p>Companies are selected from the approved directory, and status changes are handled via dedicated lifecycle actions.</p></aside>
     </div>
@@ -135,7 +139,7 @@ export function WeeklyLogForm() {
   const paramInternshipId = params.get('internshipId') || ''
   const queryClient = useQueryClient()
 
-  const { data: internshipsData } = useQuery({
+  const { data: internshipsData, isLoading: loadingInternships } = useQuery({
     queryKey: ['student-internships'],
     queryFn: async () => (await api.get<ApiEnvelope<Paginated<Internship>>>('/internships/mine?page_size=50')).data.data,
   })
@@ -221,6 +225,9 @@ export function WeeklyLogForm() {
     <PageIntro eyebrow="WEEKLY PROGRESS" title={resubmitId ? 'Resubmit weekly log' : 'Write a weekly log'} description="Capture what you worked on and what you learned along the way."/>
     <div className="form-layout">
       <Panel title="Your weekly update" subtitle="A thoughtful summary helps your mentor support you.">
+        {loadingInternships ? (
+          <div style={{ display: 'grid', gap: '0.75rem' }}><LoadingSpinner label="Loading joined internships…"/><SkeletonBlock lines={5}/></div>
+        ) : (
         <form className="portal-form" onSubmit={submit} noValidate>
           {!resubmitId && <>
             <label className="portal-field">
@@ -246,9 +253,10 @@ export function WeeklyLogForm() {
           ))}
           <div className="form-actions">
             <SecondaryLink to={`${base}/logs`}>Cancel</SecondaryLink>
-            <button className="portal-button primary" type="submit" disabled={submitMutation.isPending || joinedInternships.length === 0}>{submitMutation.isPending ? 'Submitting…' : 'Submit weekly log'}</button>
+            <button className="portal-button primary" type="submit" disabled={submitMutation.isPending || joinedInternships.length === 0}>{submitMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Submitting…</> : 'Submit weekly log'}</button>
           </div>
         </form>
+        )}
       </Panel>
       <aside className="form-aside"><div className="tip-icon"><ListChecks size={19}/></div><h3>Make it meaningful</h3><p>Weekly logs can be submitted once an internship reaches joined status, with one active submission per week.</p></aside>
     </div>

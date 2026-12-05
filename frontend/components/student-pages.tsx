@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, BriefcaseBusiness, CalendarDays, CheckCircle2, CircleDashed, Clock3, Download, FileCheck2, FileText, GraduationCap, ListChecks, MessageSquareText, Plus, Send, UploadCloud } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BriefcaseBusiness, CalendarDays, CheckCircle2, CircleDashed, Clock3, Download, FileCheck2, FileText, GraduationCap, ListChecks, Loader2, MessageSquareText, Plus, Send, UploadCloud } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, formatDate, type ApiEnvelope, type Internship, type InternshipDocument, type LifecycleStatus, type Paginated, type StudentDashboardData, type WeeklyLog } from '@/lib/api'
 import { getApiError } from '@/lib/api-errors'
 import { LifecycleActions, type LifecycleAction, type TransitionDetails } from './lifecycle-actions'
 import { DataExplorer, type ExplorerRow } from './data-explorer'
-import { BlankState, DetailRow, MetricCard, PageIntro, Panel, PanelLink, PrimaryLink, SecondaryLink } from './portal-parts'
+import { BlankState, DashboardSkeleton, DetailRow, LoadingSpinner, MetricCard, PageIntro, Panel, PanelLink, PrimaryLink, SecondaryLink, SkeletonBlock } from './portal-parts'
 
 const base = '/app/student'
 
@@ -41,7 +41,7 @@ function buildAllowedActions(status: LifecycleStatus, canJoin: boolean, canCompl
 }
 
 export function StudentDashboard() {
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: async () => (await api.get<ApiEnvelope<StudentDashboardData>>('/student/dashboard')).data.data,
   })
@@ -50,6 +50,7 @@ export function StudentDashboard() {
 
   return <>
     <PageIntro eyebrow="YOUR WORKSPACE" title="Your journey, all in one place." description="Keep track of your internships, progress, and the milestones ahead." action={<PrimaryLink to={`${base}/internships/new`}><Plus size={16}/> Add internship</PrimaryLink>}/>
+    {isLoading ? <DashboardSkeleton/> : <>
     <div className="portal-metrics">
       <MetricCard icon={BriefcaseBusiness} label="Total internships" detail="All your opportunities" value={data?.total_internships ?? '—'}/>
       <MetricCard icon={Send} label="In progress" detail="Applied, offered or joined" value={data?.in_progress ?? '—'}/>
@@ -98,6 +99,7 @@ export function StudentDashboard() {
       </Panel>
     </div>
     <div className="journey-strip"><div><span className="journey-icon"><GraduationCap size={21}/></span><div><strong>Every experience is a step forward.</strong><p>Your internship journey starts with one opportunity.</p></div></div><Link to={`${base}/internships`}>Explore internships <ArrowRight size={16}/></Link></div>
+    </>}
   </>
 }
 
@@ -124,7 +126,7 @@ export function StudentInternships() {
   return <>
     <PageIntro eyebrow="STUDENT WORKSPACE" title="My internships" description="A home for every opportunity, from application to completion." action={<PrimaryLink to={`${base}/internships/new`}><Plus size={16}/> Add internship</PrimaryLink>}/>
     <Panel title="All internships" subtitle="Your active internship records.">
-      <DataExplorer searchLabel="Search by company or role" available={!isLoading} rows={rows} statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Company & role', 'Status', 'Start date', 'End date', 'Last updated', 'Action']} emptyTitle={isLoading ? 'Loading internships…' : 'No internships yet'} emptyDescription="Create your first internship record using the button above."/>
+      <DataExplorer searchLabel="Search by company or role" available={!isLoading} loading={isLoading} rows={rows} statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Company & role', 'Status', 'Start date', 'End date', 'Last updated', 'Action']} emptyTitle="No internships yet" emptyDescription="Create your first internship record using the button above."/>
     </Panel>
   </>
 }
@@ -218,8 +220,8 @@ export function InternshipDetails() {
 
   return <>
     <Link className="portal-back" to={`${base}/internships`}><ArrowLeft size={16}/> Back to internships</Link>
-    <PageIntro eyebrow="INTERNSHIP DETAILS" title={internship ? internship.role_title : 'Internship overview'} description="The details, documents, and milestones of your experience." action={internship && (internship.lifecycle_status === 'draft' || internship.lifecycle_status === 'applied') ? <div className="form-actions"><SecondaryLink to={`${base}/internships/edit?id=${internship.id}`}>Edit internship</SecondaryLink>{internship.lifecycle_status === 'draft' && <button type="button" className="portal-button secondary" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate()}>{deleteMutation.isPending ? 'Deleting…' : 'Delete draft'}</button>}</div> : undefined}/>
-    {!id ? <BlankState title="No internship selected" description="Select an internship from My internships to view its details."/> : isLoading ? <Panel title="Loading…"><p>Fetching internship details…</p></Panel> : !internship ? <BlankState title="Internship not found" description="This record could not be loaded."/> : <>
+    <PageIntro eyebrow="INTERNSHIP DETAILS" title={internship ? internship.role_title : 'Internship overview'} description="The details, documents, and milestones of your experience." action={internship && (internship.lifecycle_status === 'draft' || internship.lifecycle_status === 'applied') ? <div className="form-actions"><SecondaryLink to={`${base}/internships/edit?id=${internship.id}`}>Edit internship</SecondaryLink>{internship.lifecycle_status === 'draft' && <button type="button" className="portal-button secondary" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate()}>{deleteMutation.isPending ? <><Loader2 size={14} className="spin-icon"/> Deleting…</> : 'Delete draft'}</button>}</div> : undefined}/>
+    {!id ? <BlankState title="No internship selected" description="Select an internship from My internships to view its details."/> : isLoading ? <Panel title="Loading internship…"><LoadingSpinner label="Fetching internship details…"/><SkeletonBlock lines={5}/></Panel> : !internship ? <BlankState title="Internship not found" description="This record could not be loaded."/> : <>
       <Panel title="Internship progress" subtitle={`Current status: ${internship.lifecycle_status.toUpperCase()}`}>
         <div className="timeline">{steps.map((step, index) => (
           <div className="timeline-step" key={step}>
@@ -326,7 +328,7 @@ export function StudentLogs() {
           </label>
         </div>
       )}
-      <DataExplorer searchLabel="Search weekly logs" available={!isLoading && !!activeId} rows={rows} statusOptions={['submitted', 'approved', 'rejected']} headings={['Week', 'Summary', 'Submitted', 'Status', 'Mentor feedback']} emptyTitle={isLoading ? 'Loading logs…' : 'No weekly logs yet'} emptyDescription="Submitted weekly updates and mentor feedback will appear here."/>
+      <DataExplorer searchLabel="Search weekly logs" available={!isLoading && !!activeId} loading={isLoading} rows={rows} statusOptions={['submitted', 'approved', 'rejected']} headings={['Week', 'Summary', 'Submitted', 'Status', 'Mentor feedback']} emptyTitle="No weekly logs yet" emptyDescription="Submitted weekly updates and mentor feedback will appear here."/>
     </Panel>
   </>
 }
@@ -334,7 +336,8 @@ export function StudentLogs() {
 export function StudentDocuments() {
   const [params] = useSearchParams()
   const queryClient = useQueryClient()
-  const { data: internshipsData } = useQuery({
+  const [downloadingId, setDownloadingId] = useState<number | null>(null)
+  const { data: internshipsData, isLoading: loadingInternships } = useQuery({
     queryKey: ['student-internships'],
     queryFn: async () => (await api.get<ApiEnvelope<Paginated<Internship>>>('/internships/mine?page_size=50')).data.data,
   })
@@ -342,7 +345,7 @@ export function StudentDocuments() {
   const [selectedId, setSelectedId] = useState<string>(params.get('internshipId') || '')
   const activeId = selectedId || (internships[0] ? String(internships[0].id) : '')
 
-  const { data: documents } = useQuery({
+  const { data: documents, isLoading: loadingDocs } = useQuery({
     queryKey: ['internship-documents', activeId],
     enabled: !!activeId,
     queryFn: async () => (await api.get<ApiEnvelope<InternshipDocument[]>>(`/internships/${activeId}/documents`)).data.data,
@@ -363,6 +366,7 @@ export function StudentDocuments() {
   })
 
   async function downloadDoc(doc: InternshipDocument) {
+    setDownloadingId(doc.id)
     try {
       const res = await api.get<Blob>(`/internships/${activeId}/documents/${doc.id}`, { responseType: 'blob' })
       const url = window.URL.createObjectURL(res.data)
@@ -373,6 +377,8 @@ export function StudentDocuments() {
       window.URL.revokeObjectURL(url)
     } catch (err) {
       toast.error(getApiError(err, 'Failed to download document.'))
+    } finally {
+      setDownloadingId(null)
     }
   }
 
@@ -391,27 +397,31 @@ export function StudentDocuments() {
         </label>
       </div>
     )}
-    <div className="document-cards">
-      {[
-        { type: 'offer' as const, title: 'Offer letter', text: 'Your internship offer or joining document.', formatHint: 'File name format: <RollNo>-ITO-<DD-MM-YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)', icon: FileText, existing: offerDoc },
-        { type: 'completion' as const, title: 'Completion certificate', text: 'Proof of your completed internship.', formatHint: 'File name format: <RollNo>-ITC-<DD-MM-YYYY>.pdf (e.g. 7376232IT101-ITC-12/04/2026)', icon: FileCheck2, existing: completionDoc },
-      ].map(({ type, title, text, formatHint, icon: Icon, existing }) => (
-        <Panel key={type} title={title} subtitle={text}>
-          <div className="upload-box">
-            <Icon size={25}/>
-            <strong>{existing ? existing.original_filename : 'No document uploaded'}</strong>
-            <p>{existing ? `${Math.round(existing.file_size / 1024)} KB · Uploaded ${formatDate(existing.created_at)}` : 'PDF only, up to 5 MB.'}</p>
-            <p><small>{formatHint}</small></p>
-            <div className="form-actions">
-              <label className="portal-button secondary" style={{ cursor: activeId ? 'pointer' : 'not-allowed' }}>
-                <UploadCloud size={15}/> {uploadMutation.isPending ? 'Uploading…' : 'Upload PDF'}
-                <input type="file" hidden accept=".pdf" disabled={!activeId || uploadMutation.isPending} onChange={e => { const f = e.target.files?.[0]; if (f) uploadMutation.mutate({ type, file: f }) }}/>
-              </label>
-              {existing && <button type="button" className="portal-button primary" onClick={() => void downloadDoc(existing)}><Download size={15}/> Download</button>}
+    {loadingInternships || (!!activeId && loadingDocs) ? (
+      <Panel title="Loading documents…"><LoadingSpinner label="Fetching internship documents…"/><SkeletonBlock lines={4}/></Panel>
+    ) : (
+      <div className="document-cards">
+        {[
+          { type: 'offer' as const, title: 'Offer letter', text: 'Your internship offer or joining document.', formatHint: 'File name format: <RollNo>-ITO-<DD-MM-YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)', icon: FileText, existing: offerDoc },
+          { type: 'completion' as const, title: 'Completion certificate', text: 'Proof of your completed internship.', formatHint: 'File name format: <RollNo>-ITC-<DD-MM-YYYY>.pdf (e.g. 7376232IT101-ITC-12/04/2026)', icon: FileCheck2, existing: completionDoc },
+        ].map(({ type, title, text, formatHint, icon: Icon, existing }) => (
+          <Panel key={type} title={title} subtitle={text}>
+            <div className="upload-box">
+              <Icon size={25}/>
+              <strong>{existing ? existing.original_filename : 'No document uploaded'}</strong>
+              <p>{existing ? `${Math.round(existing.file_size / 1024)} KB · Uploaded ${formatDate(existing.created_at)}` : 'PDF only, up to 5 MB.'}</p>
+              <p><small>{formatHint}</small></p>
+              <div className="form-actions">
+                <label className="portal-button secondary" style={{ cursor: activeId ? 'pointer' : 'not-allowed' }}>
+                  {uploadMutation.isPending ? <><Loader2 size={15} className="spin-icon"/> Uploading…</> : <><UploadCloud size={15}/> Upload PDF</>}
+                  <input type="file" hidden accept=".pdf" disabled={!activeId || uploadMutation.isPending} onChange={e => { const f = e.target.files?.[0]; if (f) uploadMutation.mutate({ type, file: f }) }}/>
+                </label>
+                {existing && <button type="button" className="portal-button primary" disabled={downloadingId === existing.id} onClick={() => void downloadDoc(existing)}>{downloadingId === existing.id ? <><Loader2 size={15} className="spin-icon"/> Downloading…</> : <><Download size={15}/> Download</>}</button>}
+              </div>
             </div>
-          </div>
-        </Panel>
-      ))}
-    </div>
+          </Panel>
+        ))}
+      </div>
+    )}
   </>
 }

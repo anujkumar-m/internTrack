@@ -45,10 +45,10 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			storage := utils.NewSupabaseStorage(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.SupabaseStorageBucket, cfg.MaxUploadSize)
 
-			authService := services.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
+			authService := services.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry, cfg.GoogleClientID)
 			companyService := services.NewCompanyService(companyRepo)
 			internshipService := services.NewInternshipService(internshipRepo, companyRepo, mappingRepo)
-			lifecycleService := services.NewLifecycleService(internshipRepo, logRepo, docRepo, storage)
+			lifecycleService := services.NewLifecycleService(internshipRepo, logRepo, docRepo, mappingRepo, storage)
 			docService := services.NewDocumentService(docRepo, internshipRepo, mappingRepo, storage)
 			logService := services.NewWeeklyLogService(logRepo, internshipRepo, mappingRepo, extRepo)
 			mappingService := services.NewMentorMappingService(mappingRepo, userRepo, internshipRepo)
