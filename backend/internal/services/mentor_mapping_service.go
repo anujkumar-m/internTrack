@@ -10,6 +10,7 @@ import (
 var (
 	ErrInvalidMentorAccount  = errors.New("selected mentor must be an active mentor account")
 	ErrInvalidStudentAccount = errors.New("selected student must be an active student account")
+	ErrStudentNotOffered     = errors.New("a mentor can only be assigned after the student's internship reaches offered status")
 )
 
 // MentorMappingInput holds the fields for creating or updating a mentor-student assignment.
@@ -21,26 +22,33 @@ type MentorMappingInput struct {
 // MentorMappingService defines admin operations for managing mentor-student assignments.
 type MentorMappingService interface {
 	ListMappings(page, pageSize int) ([]models.MentorMapping, int64, error)
+	ListOfferedUnassigned() ([]models.Internship, error)
 	CreateMapping(adminID uint64, input MentorMappingInput) (*models.MentorMapping, error)
 	UpdateMapping(id, adminID uint64, input MentorMappingInput) (*models.MentorMapping, error)
 	DeleteMapping(id uint64) error
 }
 
 type mentorMappingService struct {
-	mappingRepo repositories.MentorMappingRepository
-	userRepo    repositories.UserRepository
+	mappingRepo    repositories.MentorMappingRepository
+	userRepo       repositories.UserRepository
+	internshipRepo repositories.InternshipRepository
 }
 
-// NewMentorMappingService creates a MentorMappingService with mapping and user repositories.
-func NewMentorMappingService(mappingRepo repositories.MentorMappingRepository, userRepo repositories.UserRepository) MentorMappingService {
+// NewMentorMappingService creates a MentorMappingService with mapping, user, and internship repositories.
+func NewMentorMappingService(mappingRepo repositories.MentorMappingRepository, userRepo repositories.UserRepository, internshipRepo repositories.InternshipRepository) MentorMappingService {
 	return &mentorMappingService{
-		mappingRepo: mappingRepo,
-		userRepo:    userRepo,
+		mappingRepo:    mappingRepo,
+		userRepo:       userRepo,
+		internshipRepo: internshipRepo,
 	}
 }
 
 func (s *mentorMappingService) ListMappings(page, pageSize int) ([]models.MentorMapping, int64, error) {
 	return s.mappingRepo.ListActive(page, pageSize)
+}
+
+func (s *mentorMappingService) ListOfferedUnassigned() ([]models.Internship, error) {
+	return s.mappingRepo.ListOfferedUnassigned()
 }
 
 func (s *mentorMappingService) CreateMapping(adminID uint64, input MentorMappingInput) (*models.MentorMapping, error) {
@@ -126,6 +134,16 @@ func (s *mentorMappingService) validateMentorAndStudent(mentorID, studentID uint
 	}
 	if !student.IsActive || student.Status != models.RecordStatusActive || student.Role != models.RoleStudent {
 		return ErrInvalidStudentAccount
+	}
+
+	if s.internshipRepo != nil {
+		offered, err := s.internshipRepo.HasReachedOfferedStatus(studentID)
+		if err != nil {
+			return err
+		}
+		if !offered {
+			return ErrStudentNotOffered
+		}
 	}
 
 	return nil

@@ -33,17 +33,23 @@ func (r *gormDocumentRepository) Create(doc *models.InternshipDocument) error {
 		}
 
 		// Sync path onto internship record so lifecycle transition checks see it.
-		col := ""
+		updates := map[string]interface{}{}
 		switch doc.DocumentType {
 		case models.DocumentTypeOffer:
-			col = "offer_letter_path"
+			updates["offer_letter_path"] = doc.StoragePath
+			if doc.FileSize > 0 {
+				updates["offer_approval_status"] = models.OfferApprovalPending
+				updates["offer_reviewed_by"] = nil
+				updates["offer_review_remark"] = nil
+				updates["offer_reviewed_at"] = nil
+			}
 		case models.DocumentTypeCompletion:
-			col = "completion_doc_path"
+			updates["completion_doc_path"] = doc.StoragePath
 		}
-		if col != "" {
+		if len(updates) > 0 {
 			if err := tx.Model(&models.Internship{}).
 				Where("id = ? AND status = ?", doc.InternshipID, models.RecordStatusActive).
-				Update(col, doc.StoragePath).Error; err != nil {
+				Updates(updates).Error; err != nil {
 				return err
 			}
 		}
@@ -65,7 +71,7 @@ func (r *gormDocumentRepository) FindByIDAndInternship(docID, internshipID uint6
 }
 
 func (r *gormDocumentRepository) ListByInternship(internshipID uint64) ([]models.InternshipDocument, error) {
-	var docs []models.InternshipDocument
+	docs := make([]models.InternshipDocument, 0)
 	err := r.db.Where("internship_id = ? AND status = ?", internshipID, models.RecordStatusActive).
 		Order("created_at DESC").
 		Find(&docs).Error

@@ -11,7 +11,7 @@ import { PortalFooter, PortalLayout, type PreviewRole } from '@/components/porta
 import { StudentDashboard, StudentInternships, InternshipDetails, StudentLogs, StudentDocuments } from '@/components/student-pages'
 import { InternshipForm, WeeklyLogForm } from '@/components/student-forms'
 import { MentorDashboard, MentorStudents, MentorStudentDetails, MentorLogs, MentorReview } from '@/components/mentor-pages'
-import { AdminDashboard, AdminInternships, AdminCompanies, CompanyForm, CompanyEdit, CompanyDetails, AdminUsers, UserDetails, AdminAssignments, AdminReports } from '@/components/admin-pages'
+import { AdminDashboard, AdminInternships, AdminCompanies, CompanyForm, CompanyEdit, CompanyDetails, AdminUsers, UserDetails, AdminAssignments, AdminTemporaryMentors, AdminReports } from '@/components/admin-pages'
 import './globals.css'
 
 function InternshipEdit() { return <InternshipForm edit/> }
@@ -20,7 +20,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, ref
 const pages: Record<PreviewRole, Record<string, React.ComponentType>> = {
   student: { dashboard: StudentDashboard, internships: StudentInternships, 'internships/new': InternshipForm, 'internships/edit': InternshipEdit, 'internships/details': InternshipDetails, logs: StudentLogs, 'logs/new': WeeklyLogForm, documents: StudentDocuments },
   mentor: { dashboard: MentorDashboard, students: MentorStudents, 'students/details': MentorStudentDetails, logs: MentorLogs, 'logs/review': MentorReview },
-  admin: { dashboard: AdminDashboard, internships: AdminInternships, companies: AdminCompanies, 'companies/new': CompanyForm, 'companies/edit': CompanyEdit, 'companies/details': CompanyDetails, users: AdminUsers, 'users/details': UserDetails, assignments: AdminAssignments, reports: AdminReports },
+  admin: { dashboard: AdminDashboard, internships: AdminInternships, companies: AdminCompanies, 'companies/new': CompanyForm, 'companies/edit': CompanyEdit, 'companies/details': CompanyDetails, users: AdminUsers, 'users/details': UserDetails, assignments: AdminAssignments, 'temporary-mentors': AdminTemporaryMentors, reports: AdminReports },
 }
 
 function WorkspacePage({ mode }: { mode: 'app' | 'preview' }) {

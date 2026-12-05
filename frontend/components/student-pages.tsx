@@ -20,7 +20,7 @@ function calculateRequiredWeeks(startDate?: string, endDate?: string): number {
   return Math.max(1, Math.ceil(days / 7))
 }
 
-function buildAllowedActions(status: LifecycleStatus, canComplete: boolean): LifecycleAction[] {
+function buildAllowedActions(status: LifecycleStatus, canJoin: boolean, canComplete: boolean): LifecycleAction[] {
   const actions: LifecycleAction[] = []
   if (status === 'draft') {
     actions.push({ id: 'apply', label: 'Mark as applied', description: 'Record that you have submitted your application.' })
@@ -28,7 +28,7 @@ function buildAllowedActions(status: LifecycleStatus, canComplete: boolean): Lif
   if (status === 'applied') {
     actions.push({ id: 'offer', label: 'Record offer', description: 'Record that you have received an internship offer.', date: { label: 'Offer date', required: true }, document: { label: 'Offer letter (PDF only)', required: true, acceptedTypes: '.pdf', hint: 'Naming format: <RollNo>-ITO-<DD/MM/YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)' } })
   }
-  if (status === 'offered') {
+  if (status === 'offered' && canJoin) {
     actions.push({ id: 'join', label: 'Join internship', description: 'Confirm your joining date and attach your offer letter.', date: { label: 'Joining date', required: true }, document: { label: 'Offer letter (PDF only)', required: true, acceptedTypes: '.pdf', hint: 'Naming format: <RollNo>-ITO-<DD/MM/YYYY>.pdf (e.g. 7376232IT101-ITO-12/04/2026)' } })
   }
   if (status === 'joined' && canComplete) {
@@ -190,12 +190,31 @@ export function InternshipDetails() {
   const completionDoc = documents?.find(d => d.document_type === 'completion')
 
   const requiredWeeks = internship ? calculateRequiredWeeks(internship.start_date, internship.end_date) : 1
-  const submittedWeeksSet = new Set((logs || []).filter(l => l.review_status !== 'rejected').map(l => l.week_no))
-  let completedWeeks = 0
+  const approvedWeeksSet = new Set((logs || []).filter(l => l.review_status === 'approved').map(l => l.week_no))
+  let approvedWeeks = 0
   for (let w = 1; w <= requiredWeeks; w++) {
-    if (submittedWeeksSet.has(w)) completedWeeks++
+    if (approvedWeeksSet.has(w)) approvedWeeks++
   }
-  const allWeeksLogged = completedWeeks >= requiredWeeks
+  const allWeeksApproved = approvedWeeks >= requiredWeeks
+
+  async function openInternshipDoc(doc: InternshipDocument, download: boolean) {
+    try {
+      const res = await api.get<Blob>(`/internships/${id}/documents/${doc.id}`, { responseType: 'blob' })
+      const blob = new Blob([res.data], { type: doc.mime_type || 'application/pdf' })
+      const url = window.URL.createObjectURL(blob)
+      if (download) {
+        const a = document.createElement('a')
+        a.href = url
+        a.download = doc.original_filename
+        a.click()
+        window.URL.revokeObjectURL(url)
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
+    } catch (err) {
+      toast.error(getApiError(err, 'Unable to open document.'))
+    }
+  }
 
   return <>
     <Link className="portal-back" to={`${base}/internships`}><ArrowLeft size={16}/> Back to internships</Link>
@@ -208,16 +227,29 @@ export function InternshipDetails() {
             <div><strong>{step[0].toUpperCase() + step.slice(1)}</strong><small>{index <= currentIdx ? 'Reached' : 'Pending'}</small></div>
           </div>
         ))}</div>
-        {internship.lifecycle_status === 'joined' && !allWeeksLogged && (
+        {internship.lifecycle_status === 'offered' && internship.offer_approval_status !== 'approved' && (
           <div className="soft-callout" style={{ marginBottom: '1rem' }}>
             <span><Clock3 size={19}/></span>
             <div>
-              <strong>Weekly logs required before completion ({completedWeeks} / {requiredWeeks} weeks submitted)</strong>
-              <p>Submit all {requiredWeeks} weekly log(s) based on your internship dates to unlock the Complete internship button. <Link className="panel-link" to={`${base}/logs/new`}>Submit weekly log</Link></p>
+              <strong>{internship.offer_approval_status === 'rejected' ? 'Offer letter rejected by admin' : 'Offer letter awaiting admin approval'}</strong>
+              <p>{internship.offer_approval_status === 'rejected'
+                ? `${internship.offer_review_remark || 'Please upload a corrected offer letter.'} `
+                : 'An administrator must approve your uploaded offer letter before you can proceed to Join internship or be assigned a mentor.'}
+                {internship.offer_approval_status === 'rejected' && <Link className="panel-link" to={`${base}/documents?internshipId=${internship.id}`}>Upload corrected offer letter</Link>}
+              </p>
             </div>
           </div>
         )}
-        <LifecycleActions allowedActions={buildAllowedActions(internship.lifecycle_status, allWeeksLogged)} onTransition={handleTransition}/>
+        {internship.lifecycle_status === 'joined' && !allWeeksApproved && (
+          <div className="soft-callout" style={{ marginBottom: '1rem' }}>
+            <span><Clock3 size={19}/></span>
+            <div>
+              <strong>Mentor approval required for all weekly logs ({approvedWeeks} / {requiredWeeks} weeks approved)</strong>
+              <p>All {requiredWeeks} weekly log(s) must be submitted and approved by your mentor before Complete internship unlocks. <Link className="panel-link" to={`${base}/logs/new`}>Submit weekly log</Link></p>
+            </div>
+          </div>
+        )}
+        <LifecycleActions allowedActions={buildAllowedActions(internship.lifecycle_status, internship.offer_approval_status === 'approved', allWeeksApproved)} onTransition={handleTransition}/>
       </Panel>
       <div className="dashboard-grid details-grid">
         <Panel title="Internship information" subtitle="The essentials, in one place.">
@@ -231,8 +263,20 @@ export function InternshipDetails() {
           <DetailRow label="Last updated" value={formatDate(internship.updated_at)}/>
         </Panel>
         <Panel title="Documents" subtitle="Important files for this internship.">
-          <div className="document-row"><span><FileText size={17}/></span><div><strong>Offer letter</strong><p>{offerDoc ? offerDoc.original_filename : 'Not uploaded yet · Format: <RollNo>-ITO-<DD/MM/YYYY>.pdf'}</p></div></div>
-          <div className="document-row"><span><FileCheck2 size={17}/></span><div><strong>Completion certificate</strong><p>{completionDoc ? completionDoc.original_filename : 'Not uploaded yet · Format: <RollNo>-ITC-<DD/MM/YYYY>.pdf'}</p></div></div>
+          <div className="document-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <span><FileText size={17}/></span>
+              <div><strong>Offer letter</strong><p>{offerDoc ? offerDoc.original_filename : 'Not uploaded yet · Format: <RollNo>-ITO-<DD/MM/YYYY>.pdf'}</p></div>
+            </div>
+            {offerDoc && <div className="form-actions"><button type="button" className="panel-link" onClick={() => void openInternshipDoc(offerDoc, false)}>View PDF</button><button type="button" className="panel-link" onClick={() => void openInternshipDoc(offerDoc, true)}>Download</button></div>}
+          </div>
+          <div className="document-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <span><FileCheck2 size={17}/></span>
+              <div><strong>Completion certificate</strong><p>{completionDoc ? completionDoc.original_filename : 'Not uploaded yet · Format: <RollNo>-ITC-<DD/MM/YYYY>.pdf'}</p></div>
+            </div>
+            {completionDoc && <div className="form-actions"><button type="button" className="panel-link" onClick={() => void openInternshipDoc(completionDoc, false)}>View PDF</button><button type="button" className="panel-link" onClick={() => void openInternshipDoc(completionDoc, true)}>Download</button></div>}
+          </div>
           <PanelLink to={`${base}/documents?internshipId=${internship.id}`}>Manage documents</PanelLink>
         </Panel>
       </div>

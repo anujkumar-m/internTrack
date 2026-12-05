@@ -39,6 +39,8 @@ type InternshipRepository interface {
 	Update(internship *models.Internship) error
 	SoftDelete(id uint64) error
 	TransitionLifecycle(id uint64, expectedStatus string, updates map[string]interface{}) (*models.Internship, error)
+	ReviewOffer(id uint64, updates map[string]interface{}) (*models.Internship, error)
+	HasReachedOfferedStatus(studentID uint64) (bool, error)
 }
 
 type gormInternshipRepository struct {
@@ -223,4 +225,34 @@ func (r *gormInternshipRepository) TransitionLifecycle(id uint64, expectedStatus
 	}
 
 	return &updated, nil
+}
+
+func (r *gormInternshipRepository) ReviewOffer(id uint64, updates map[string]interface{}) (*models.Internship, error) {
+	res := r.db.Model(&models.Internship{}).
+		Where("id = ? AND lifecycle_status = ? AND offer_approval_status = ? AND status = ?",
+			id, models.LifecycleOffered, models.OfferApprovalPending, models.RecordStatusActive).
+		Updates(updates)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		if _, err := r.FindByID(id); err != nil {
+			return nil, err
+		}
+		return nil, ErrTransitionConflict
+	}
+	return r.FindByID(id)
+}
+
+func (r *gormInternshipRepository) HasReachedOfferedStatus(studentID uint64) (bool, error) {
+	var count int64
+	err := r.db.Model(&models.Internship{}).
+		Where("student_id = ? AND status = ?", studentID, models.RecordStatusActive).
+		Where("((lifecycle_status = ? AND offer_approval_status = ?) OR lifecycle_status IN ?)",
+			models.LifecycleOffered, models.OfferApprovalApproved, []string{models.LifecycleJoined, models.LifecycleCompleted}).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }

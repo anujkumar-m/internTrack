@@ -14,6 +14,7 @@ func RegisterAdminAndDashboardRoutes(
 	adminUserHandler *handlers.AdminUserHandler,
 	analyticsHandler *handlers.AnalyticsHandler,
 	logHandler *handlers.WeeklyLogHandler,
+	internshipHandler *handlers.InternshipHandler,
 	authMiddleware gin.HandlerFunc,
 ) {
 	admin := v1.Group("/admin", authMiddleware, middleware.RoleMiddleware(models.RoleAdmin))
@@ -23,6 +24,8 @@ func RegisterAdminAndDashboardRoutes(
 		admin.POST("/users", adminUserHandler.Create)
 		admin.PUT("/users/:id", adminUserHandler.Update)
 		admin.PATCH("/users/:id/status", adminUserHandler.ToggleStatus)
+
+		admin.POST("/internships/:id/offer-review", internshipHandler.AdminReviewOffer)
 
 		admin.GET("/log-extensions", logHandler.ListExtensions)
 		admin.POST("/log-extensions", logHandler.GrantExtension)

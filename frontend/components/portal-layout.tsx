@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronDown, ChevronLeft, ClipboardCheck, FileChartColumn, FileText, GraduationCap, LayoutDashboard, LogIn, LogOut, Menu, PanelLeftClose, ShieldCheck, Users, X } from 'lucide-react'
+import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronDown, ChevronLeft, ClipboardCheck, FileChartColumn, FileText, GraduationCap, LayoutDashboard, LogIn, LogOut, Menu, PanelLeftClose, ShieldCheck, UserCheck, Users, X } from 'lucide-react'
 import { useAuth } from './auth-context'
 import './portal.css'
 
@@ -23,6 +23,7 @@ const navigation = {
     { name: 'Companies', path: 'companies', icon: Building2 },
     { name: 'Users', path: 'users', icon: Users },
     { name: 'Mentor assignments', path: 'assignments', icon: GraduationCap },
+    { name: 'Temporary mentors', path: 'temporary-mentors', icon: UserCheck },
     { name: 'Reports', path: 'reports', icon: BarChart3 },
   ],
 } as const

@@ -13,6 +13,7 @@ func RegisterMentorMappingRoutes(v1 *gin.RouterGroup, mappingHandler *handlers.M
 	adminMappings := v1.Group("/admin/mentor-mappings", authMiddleware, middleware.RoleMiddleware(models.RoleAdmin))
 	{
 		adminMappings.GET("", mappingHandler.List)
+		adminMappings.GET("/unassigned-offered", mappingHandler.ListOfferedUnassigned)
 		adminMappings.POST("", mappingHandler.Create)
 		adminMappings.PUT("/:id", mappingHandler.Update)
 		adminMappings.DELETE("/:id", mappingHandler.Delete)

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"mime/multipart"
+	"path"
+	"strings"
 
 	"interntrack-backend/internal/models"
 	"interntrack-backend/internal/repositories"
@@ -86,14 +88,63 @@ func (s *documentService) UploadDocument(ctx context.Context, internshipID, stud
 }
 
 func (s *documentService) ListDocuments(internshipID, callerID uint64, callerRole string) ([]models.InternshipDocument, error) {
-	if err := s.authorizeInternshipRead(internshipID, callerID, callerRole); err != nil {
+	internship, err := s.authorizeInternshipRead(internshipID, callerID, callerRole)
+	if err != nil {
 		return nil, err
 	}
-	return s.docRepo.ListByInternship(internshipID)
+
+	docs, err := s.docRepo.ListByInternship(internshipID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Backfill metadata for any offer/completion document uploaded via earlier transitions.
+	hasOffer := false
+	hasCompletion := false
+	for _, d := range docs {
+		if d.DocumentType == models.DocumentTypeOffer {
+			hasOffer = true
+		} else if d.DocumentType == models.DocumentTypeCompletion {
+			hasCompletion = true
+		}
+	}
+
+	if !hasOffer && internship.OfferLetterPath != nil && strings.TrimSpace(*internship.OfferLetterPath) != "" {
+		if created, err := s.backfillDocument(internship, models.DocumentTypeOffer, *internship.OfferLetterPath); err == nil {
+			docs = append([]models.InternshipDocument{*created}, docs...)
+		}
+	}
+	if !hasCompletion && internship.CompletionDocPath != nil && strings.TrimSpace(*internship.CompletionDocPath) != "" {
+		if created, err := s.backfillDocument(internship, models.DocumentTypeCompletion, *internship.CompletionDocPath); err == nil {
+			docs = append([]models.InternshipDocument{*created}, docs...)
+		}
+	}
+
+	return docs, nil
+}
+
+func (s *documentService) backfillDocument(internship *models.Internship, docType, storagePath string) (*models.InternshipDocument, error) {
+	stored := path.Base(storagePath)
+	doc := &models.InternshipDocument{
+		InternshipID:     internship.ID,
+		StudentID:        internship.StudentID,
+		DocumentType:     docType,
+		OriginalFilename: stored,
+		StoredFilename:   stored,
+		StoragePath:      storagePath,
+		MimeType:         "application/pdf",
+		FileSize:         0,
+		UploadedBy:       internship.StudentID,
+		Status:           models.RecordStatusActive,
+	}
+	if err := s.docRepo.Create(doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
 }
 
 func (s *documentService) GetDocumentForDownload(ctx context.Context, internshipID, docID, callerID uint64, callerRole string) (*models.InternshipDocument, io.ReadCloser, string, int64, error) {
-	if err := s.authorizeInternshipRead(internshipID, callerID, callerRole); err != nil {
+	if _, err := s.authorizeInternshipRead(internshipID, callerID, callerRole); err != nil {
 		return nil, nil, "", 0, err
 	}
 
@@ -110,30 +161,30 @@ func (s *documentService) GetDocumentForDownload(ctx context.Context, internship
 	return doc, stream, contentType, contentLength, nil
 }
 
-func (s *documentService) authorizeInternshipRead(internshipID, callerID uint64, callerRole string) error {
+func (s *documentService) authorizeInternshipRead(internshipID, callerID uint64, callerRole string) (*models.Internship, error) {
 	internship, err := s.internshipRepo.FindByID(internshipID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	switch callerRole {
 	case models.RoleAdmin:
-		return nil
+		return internship, nil
 	case models.RoleStudent:
 		if internship.StudentID != callerID {
-			return ErrForbiddenAccess
+			return nil, ErrForbiddenAccess
 		}
-		return nil
+		return internship, nil
 	case models.RoleMentor:
 		assigned, err := s.mappingRepo.IsMentorAssignedToStudent(callerID, internship.StudentID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !assigned {
-			return ErrForbiddenAccess
+			return nil, ErrForbiddenAccess
 		}
-		return nil
+		return internship, nil
 	default:
-		return ErrForbiddenAccess
+		return nil, ErrForbiddenAccess
 	}
 }

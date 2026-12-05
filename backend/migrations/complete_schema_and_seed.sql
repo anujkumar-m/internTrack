@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS internships (
     cancellation_reason TEXT NULL,
     offer_letter_path VARCHAR(500) NULL,
     completion_doc_path VARCHAR(500) NULL,
+    offer_approval_status ENUM('none', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'none',
+    offer_reviewed_by BIGINT UNSIGNED NULL,
+    offer_review_remark TEXT NULL,
+    offer_reviewed_at TIMESTAMP NULL,
     status CHAR(1) NOT NULL DEFAULT '1' COMMENT '1 = active, 0 = soft-deleted',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -159,6 +163,32 @@ CREATE TABLE IF NOT EXISTS weekly_log_extensions (
     CONSTRAINT fk_ext_student FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_ext_granted_by FOREIGN KEY (granted_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
     INDEX idx_ext_internship_week_status (internship_id, week_number, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 8. Temporary Mentor Requests & Direct Allocations
+CREATE TABLE IF NOT EXISTS temporary_mentor_requests (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    student_id BIGINT UNSIGNED NOT NULL,
+    requesting_mentor_id BIGINT UNSIGNED NULL,
+    temporary_mentor_id BIGINT UNSIGNED NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    reason TEXT NOT NULL,
+    request_status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+    reviewed_by BIGINT UNSIGNED NULL,
+    review_remark TEXT NULL,
+    reviewed_at TIMESTAMP NULL,
+    status CHAR(1) NOT NULL DEFAULT '1' COMMENT '1 = active, 0 = soft-deleted/revoked',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_tmr_student FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_tmr_req_mentor FOREIGN KEY (requesting_mentor_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_tmr_temp_mentor FOREIGN KEY (temporary_mentor_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_tmr_reviewer FOREIGN KEY (reviewed_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    INDEX idx_tmr_temp_access (temporary_mentor_id, student_id, request_status, status),
+    INDEX idx_tmr_req_mentor (requesting_mentor_id, status),
+    INDEX idx_tmr_status (request_status, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. Development Seed Data (bcrypt hash for 'Password123!')

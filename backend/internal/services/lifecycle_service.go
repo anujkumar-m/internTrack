@@ -28,7 +28,9 @@ var (
 	ErrMissingOfferDocument       = errors.New("offer document is required before joining")
 	ErrMissingCompletionDocument  = errors.New("completion document is required before completing the internship")
 	ErrCancellationReasonRequired = errors.New("cancellation reason is required")
-	ErrIncompleteWeeklyLogs       = errors.New("all required weekly logs must be submitted before completing the internship")
+	ErrIncompleteWeeklyLogs       = errors.New("all required weekly logs must be approved by your mentor before completing the internship")
+	ErrOfferApprovalRequired      = errors.New("your uploaded offer letter must be approved by an admin before joining")
+	ErrOfferNotPendingApproval    = errors.New("only offered internships with pending offer approval can be reviewed")
 )
 
 // allowedTransitions maps (current lifecycle_status -> action -> next lifecycle_status).
@@ -65,19 +67,22 @@ type TransitionInput struct {
 // LifecycleService handles internship lifecycle validation and atomic transitions.
 type LifecycleService interface {
 	Transition(internshipID uint64, callerID uint64, callerRole string, input TransitionInput) (*models.Internship, error)
+	ReviewOffer(internshipID uint64, adminID uint64, input ReviewLogInput) (*models.Internship, error)
 }
 
 type lifecycleService struct {
 	internshipRepo repositories.InternshipRepository
 	logRepo        repositories.WeeklyLogRepository
+	docRepo        repositories.DocumentRepository
 	storage        utils.DocumentStorage
 }
 
 // NewLifecycleService creates a LifecycleService with storage and repository access.
-func NewLifecycleService(internshipRepo repositories.InternshipRepository, logRepo repositories.WeeklyLogRepository, storage utils.DocumentStorage) LifecycleService {
+func NewLifecycleService(internshipRepo repositories.InternshipRepository, logRepo repositories.WeeklyLogRepository, docRepo repositories.DocumentRepository, storage utils.DocumentStorage) LifecycleService {
 	return &lifecycleService{
 		internshipRepo: internshipRepo,
 		logRepo:        logRepo,
+		docRepo:        docRepo,
 		storage:        storage,
 	}
 }
@@ -129,15 +134,25 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 			return nil, ErrMissingOfferDocument
 		}
 		updates["offered_at"] = offerDate
+		updates["offer_approval_status"] = models.OfferApprovalPending
+		updates["offer_reviewed_by"] = nil
+		updates["offer_review_remark"] = nil
+		updates["offer_reviewed_at"] = nil
 		if input.Document != nil {
 			saved, err := s.storage.Upload(context.Background(), input.Document, "offers")
 			if err != nil {
 				return nil, err
 			}
 			updates["offer_letter_path"] = saved.StoragePath
+			if err := s.recordTransitionDocument(internship, callerID, models.DocumentTypeOffer, saved); err != nil {
+				return nil, err
+			}
 		}
 
 	case ActionJoin:
+		if internship.OfferApprovalStatus != models.OfferApprovalApproved {
+			return nil, ErrOfferApprovalRequired
+		}
 		joinDate, err := parseRequiredTransitionDate(input.Date)
 		if err != nil {
 			return nil, err
@@ -152,6 +167,9 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 				return nil, err
 			}
 			updates["offer_letter_path"] = saved.StoragePath
+			if err := s.recordTransitionDocument(internship, callerID, models.DocumentTypeOffer, saved); err != nil {
+				return nil, err
+			}
 		}
 		updates["joined_at"] = joinDate
 
@@ -173,6 +191,9 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 				return nil, err
 			}
 			updates["completion_doc_path"] = saved.StoragePath
+			if err := s.recordTransitionDocument(internship, callerID, models.DocumentTypeCompletion, saved); err != nil {
+				return nil, err
+			}
 		}
 		updates["completed_at"] = completeDate
 
@@ -186,6 +207,45 @@ func (s *lifecycleService) Transition(internshipID uint64, callerID uint64, call
 	}
 
 	return s.internshipRepo.TransitionLifecycle(internship.ID, internship.LifecycleStatus, updates)
+}
+
+func (s *lifecycleService) ReviewOffer(internshipID uint64, adminID uint64, input ReviewLogInput) (*models.Internship, error) {
+	action := strings.ToLower(strings.TrimSpace(input.Action))
+	if action != ReviewActionApprove && action != ReviewActionReject {
+		return nil, ErrInvalidReviewAction
+	}
+
+	remark := strings.TrimSpace(input.Remark)
+	if action == ReviewActionReject && remark == "" {
+		return nil, ErrRejectionRemarkRequired
+	}
+
+	internship, err := s.internshipRepo.FindByID(internshipID)
+	if err != nil {
+		return nil, err
+	}
+	if internship.LifecycleStatus != models.LifecycleOffered || internship.OfferApprovalStatus != models.OfferApprovalPending {
+		return nil, ErrOfferNotPendingApproval
+	}
+
+	nextApproval := models.OfferApprovalApproved
+	if action == ReviewActionReject {
+		nextApproval = models.OfferApprovalRejected
+	}
+
+	now := time.Now().UTC()
+	updates := map[string]interface{}{
+		"offer_approval_status": nextApproval,
+		"offer_reviewed_by":     adminID,
+		"offer_reviewed_at":     now,
+	}
+	if remark != "" {
+		updates["offer_review_remark"] = remark
+	} else {
+		updates["offer_review_remark"] = nil
+	}
+
+	return s.internshipRepo.ReviewOffer(internship.ID, updates)
 }
 
 func isSupportedAction(action string) bool {
@@ -243,21 +303,39 @@ func (s *lifecycleService) verifyAllWeeklyLogsSubmitted(internship *models.Inter
 		return err
 	}
 
-	submittedWeeks := make(map[uint]bool, len(logs))
+	approvedWeeks := make(map[uint]bool, len(logs))
 	for _, l := range logs {
-		if l.ReviewStatus != models.LogStatusRejected {
-			submittedWeeks[l.WeekNo] = true
+		if l.ReviewStatus == models.LogStatusApproved {
+			approvedWeeks[l.WeekNo] = true
 		}
 	}
 
 	completedCount := 0
 	for w := uint(1); w <= uint(required); w++ {
-		if submittedWeeks[w] {
+		if approvedWeeks[w] {
 			completedCount++
 		}
 	}
 	if completedCount < required {
-		return fmt.Errorf("%w: %d of %d week(s) submitted", ErrIncompleteWeeklyLogs, completedCount, required)
+		return fmt.Errorf("%w: %d of %d week(s) approved", ErrIncompleteWeeklyLogs, completedCount, required)
 	}
 	return nil
+}
+
+func (s *lifecycleService) recordTransitionDocument(internship *models.Internship, uploaderID uint64, docType string, saved *utils.SavedFileInfo) error {
+	if s.docRepo == nil || saved == nil {
+		return nil
+	}
+	return s.docRepo.Create(&models.InternshipDocument{
+		InternshipID:     internship.ID,
+		StudentID:        internship.StudentID,
+		DocumentType:     docType,
+		OriginalFilename: saved.OriginalFilename,
+		StoredFilename:   saved.StoredFilename,
+		StoragePath:      saved.StoragePath,
+		MimeType:         saved.MimeType,
+		FileSize:         saved.FileSize,
+		UploadedBy:       uploaderID,
+		Status:           models.RecordStatusActive,
+	})
 }

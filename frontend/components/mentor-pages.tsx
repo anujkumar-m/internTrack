@@ -1,11 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, CheckCircle2, ClipboardCheck, Clock3, GraduationCap, MessageSquareText, Users } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, formatDate, type ApiEnvelope, type BackendUser, type Internship, type MentorDashboardData, type Paginated, type WeeklyLog } from '@/lib/api'
+import { api, formatDate, type ApiEnvelope, type BackendUser, type Internship, type MentorDashboardData, type Paginated, type TemporaryMentorRequest, type WeeklyLog } from '@/lib/api'
+import { getApiError } from '@/lib/api-errors'
 import { ReviewControls } from './review-controls'
 import { DataExplorer, type ExplorerRow } from './data-explorer'
-import { BlankState, DetailRow, MetricCard, PageIntro, Panel, PanelLink } from './portal-parts'
+import { InternshipDocumentsModal } from './internship-documents-modal'
+import { BlankState, DetailRow, Field, MetricCard, PageIntro, Panel, PanelLink, TextAreaField, TextField } from './portal-parts'
 
 const base = '/app/mentor'
 
@@ -50,12 +53,52 @@ export function MentorDashboard() {
 }
 
 export function MentorStudents() {
+  const queryClient = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: ['mentor-students'],
     queryFn: async () => (await api.get<ApiEnvelope<Paginated<BackendUser>>>('/mentor/students?page_size=50')).data.data,
   })
+  const { data: tempRequests } = useQuery({
+    queryKey: ['mentor-temporary-requests'],
+    queryFn: async () => (await api.get<ApiEnvelope<TemporaryMentorRequest[]>>('/mentor/temporary-requests')).data.data,
+  })
 
-  const rows: ExplorerRow[] = (data?.items || []).map(student => ({
+  const [studentId, setStudentId] = useState('')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [reason, setReason] = useState('')
+
+  const requestMutation = useMutation({
+    mutationFn: async () => {
+      await api.post('/mentor/temporary-requests', {
+        student_id: Number(studentId),
+        start_date: startDate,
+        end_date: endDate,
+        reason: reason.trim(),
+      })
+    },
+    onSuccess: async () => {
+      toast.success('Temporary mentor request sent to admin.')
+      setStudentId('')
+      setStartDate('')
+      setEndDate('')
+      setReason('')
+      await queryClient.invalidateQueries({ queryKey: ['mentor-temporary-requests'] })
+    },
+    onError: err => toast.error(getApiError(err, 'Failed to submit temporary mentor request.')),
+  })
+
+  function submitRequest(e: FormEvent) {
+    e.preventDefault()
+    if (!studentId || !startDate || !endDate || !reason.trim()) {
+      toast.error('Select a student, start/end dates, and enter a reason.')
+      return
+    }
+    requestMutation.mutate()
+  }
+
+  const students = data?.items || []
+  const rows: ExplorerRow[] = students.map(student => ({
     id: String(student.id),
     status: student.is_active ? 'active' : 'inactive',
     searchText: `${student.name} ${student.email} ${student.roll_number || ''}`,
@@ -74,12 +117,38 @@ export function MentorStudents() {
     <Panel title="Your students" subtitle="Only students actively assigned to your account are shown.">
       <DataExplorer available={!isLoading} rows={rows} searchLabel="Search students" headings={['Student', 'Roll number', 'Email', 'Department', 'Status', 'Action']} emptyTitle={isLoading ? 'Loading students…' : 'No assigned students'} emptyDescription="Students assigned to you by an administrator will appear here."/>
     </Panel>
+    <div className="assignment-grid" style={{ marginTop: '1.5rem' }}>
+      <Panel title="Request temporary mentor" subtitle="Unavailable? Request an admin to allocate temporary coverage for your student.">
+        <form className="portal-form single" onSubmit={submitRequest}>
+          <Field label="Assigned student">
+            <select className="portal-input" value={studentId} onChange={e => setStudentId(e.target.value)}>
+              <option value="">Select a student</option>
+              {students.map(s => <option key={s.id} value={String(s.id)}>{s.name} ({s.roll_number || s.email})</option>)}
+            </select>
+          </Field>
+          <Field label="Start date"><TextField type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required/></Field>
+          <Field label="End date"><TextField type="date" value={endDate} onChange={e => setEndDate(e.target.value)} required/></Field>
+          <Field label="Reason"><TextAreaField placeholder="Reason for temporary coverage" value={reason} onChange={e => setReason(e.target.value)} required/></Field>
+          <button type="submit" className="portal-button primary" disabled={requestMutation.isPending}>{requestMutation.isPending ? 'Sending…' : 'Send request to admin'}</button>
+        </form>
+      </Panel>
+      <Panel title="My temporary mentor requests" subtitle="Status of requests you submitted.">
+        {tempRequests?.length ? (
+          <div>{tempRequests.map(req => (
+            <DetailRow key={req.id} label={`${req.student?.name || `Student #${req.student_id}`} (${formatDate(req.start_date)} → ${formatDate(req.end_date)})`} value={`${req.request_status.toUpperCase()}${req.temporary_mentor ? ` · ${req.temporary_mentor.name}` : ''}`}/>
+          ))}</div>
+        ) : (
+          <BlankState icon={Users} title="No requests yet" description="Your submitted temporary mentor requests will appear here."/>
+        )}
+      </Panel>
+    </div>
   </>
 }
 
 export function MentorStudentDetails() {
   const [params] = useSearchParams()
   const studentId = params.get('id') || ''
+  const [docModal, setDocModal] = useState<{ id: number; title: string } | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['mentor-student-internships', studentId],
@@ -97,15 +166,17 @@ export function MentorStudentDetails() {
       item.lifecycle_status.toUpperCase(),
       formatDate(item.start_date),
       formatDate(item.end_date),
+      <button key="docs" type="button" className="panel-link" onClick={() => setDocModal({ id: item.id, title: `${item.role_title} — Uploaded documents` })}>View docs</button>,
     ],
   }))
 
   return <>
     <Link className="portal-back" to={`${base}/students`}><ArrowLeft size={16}/> Back to students</Link>
-    <PageIntro eyebrow="STUDENT MONITORING" title={`Student #${studentId || '—'} internships`} description="A closer look at internship progress for your assigned student."/>
-    <Panel title="Internships" subtitle="Records for this assigned student.">
-      <DataExplorer available={!isLoading && !!studentId} rows={rows} searchLabel="Search internships" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Company', 'Role', 'Status', 'Start date', 'End date']} emptyTitle={isLoading ? 'Loading…' : 'No internships found'} emptyDescription="This student has not registered any internships yet."/>
+    <PageIntro eyebrow="STUDENT MONITORING" title={`Student #${studentId || '—'} internships`} description="A closer look at internship progress and uploaded documents for your assigned student."/>
+    <Panel title="Internships" subtitle="Records and documents for this assigned student.">
+      <DataExplorer available={!isLoading && !!studentId} rows={rows} searchLabel="Search internships" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Company', 'Role', 'Status', 'Start date', 'End date', 'Documents']} emptyTitle={isLoading ? 'Loading…' : 'No internships found'} emptyDescription="This student has not registered any internships yet."/>
     </Panel>
+    <InternshipDocumentsModal internshipId={docModal?.id ?? null} title={docModal?.title} onClose={() => setDocModal(null)}/>
   </>
 }
 

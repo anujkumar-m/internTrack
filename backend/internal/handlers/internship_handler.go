@@ -298,6 +298,7 @@ func (h *InternshipHandler) Transition(c *gin.Context) {
 			errors.Is(err, services.ErrMissingCompletionDocument),
 			errors.Is(err, services.ErrCancellationReasonRequired),
 			errors.Is(err, services.ErrIncompleteWeeklyLogs),
+			errors.Is(err, services.ErrOfferApprovalRequired),
 			errors.Is(err, utils.ErrFileTooLarge),
 			errors.Is(err, utils.ErrInvalidFileType):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
@@ -312,4 +313,44 @@ func (h *InternshipHandler) Transition(c *gin.Context) {
 	}
 
 	utils.SuccessResponse(c, http.StatusOK, "Internship status updated successfully", updated)
+}
+
+// AdminReviewOffer handles POST /api/v1/admin/internships/:id/offer-review.
+func (h *InternshipHandler) AdminReviewOffer(c *gin.Context) {
+	id, ok := utils.ParsePositiveID(c, "id")
+	if !ok {
+		return
+	}
+
+	adminID, ok := middleware.GetAuthenticatedUserID(c)
+	if !ok {
+		utils.ErrorResponse(c, http.StatusUnauthorized, "Authentication required", "UNAUTHORIZED")
+		return
+	}
+
+	var input services.ReviewLogInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.ErrorResponse(c, http.StatusBadRequest, "Invalid offer review payload: "+err.Error(), "VALIDATION_ERROR")
+		return
+	}
+
+	updated, err := h.lifecycleService.ReviewOffer(id, adminID, input)
+	if err != nil {
+		switch {
+		case errors.Is(err, repositories.ErrInternshipNotFound):
+			utils.ErrorResponse(c, http.StatusNotFound, "Internship not found", "NOT_FOUND")
+		case errors.Is(err, repositories.ErrTransitionConflict),
+			errors.Is(err, services.ErrOfferNotPendingApproval):
+			utils.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT")
+		case errors.Is(err, services.ErrInvalidReviewAction),
+			errors.Is(err, services.ErrRejectionRemarkRequired):
+			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		default:
+			slog.Error("Offer review failed", "internship_id", id, "error", err)
+			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to review offer letter", "INTERNAL_ERROR")
+		}
+		return
+	}
+
+	utils.SuccessResponse(c, http.StatusOK, "Offer letter reviewed successfully", updated)
 }

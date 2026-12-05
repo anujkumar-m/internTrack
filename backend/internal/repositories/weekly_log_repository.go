@@ -82,12 +82,14 @@ func (r *gormWeeklyLogRepository) ListByInternship(internshipID uint64) ([]model
 func (r *gormWeeklyLogRepository) ListPendingByMentor(mentorID uint64) ([]models.WeeklyLog, error) {
 	var logs []models.WeeklyLog
 	err := r.db.Model(&models.WeeklyLog{}).
-		Joins("INNER JOIN mentor_mappings ON mentor_mappings.student_id = weekly_logs.student_id").
 		Preload("Student").
 		Preload("Internship").
 		Preload("Internship.Company").
-		Where("mentor_mappings.mentor_id = ? AND mentor_mappings.status = ? AND weekly_logs.review_status = ? AND weekly_logs.status = ?",
-			mentorID, models.RecordStatusActive, models.LogStatusSubmitted, models.RecordStatusActive).
+		Where("weekly_logs.review_status = ? AND weekly_logs.status = ?", models.LogStatusSubmitted, models.RecordStatusActive).
+		Where(`(
+			EXISTS (SELECT 1 FROM mentor_mappings mm WHERE mm.student_id = weekly_logs.student_id AND mm.mentor_id = ? AND mm.status = ?)
+			OR EXISTS (SELECT 1 FROM temporary_mentor_requests tmr WHERE tmr.student_id = weekly_logs.student_id AND tmr.temporary_mentor_id = ? AND tmr.request_status = ? AND tmr.status = ? AND CURDATE() BETWEEN tmr.start_date AND tmr.end_date)
+		)`, mentorID, models.RecordStatusActive, mentorID, models.TempRequestApproved, models.RecordStatusActive).
 		Order("weekly_logs.submitted_at ASC").
 		Find(&logs).Error
 	return logs, err

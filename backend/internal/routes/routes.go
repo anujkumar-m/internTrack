@@ -40,6 +40,7 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			docRepo := repositories.NewDocumentRepository(db)
 			logRepo := repositories.NewWeeklyLogRepository(db)
 			extRepo := repositories.NewWeeklyLogExtensionRepository(db)
+			tempRepo := repositories.NewTemporaryMentorRepository(db)
 			analyticsRepo := repositories.NewAnalyticsRepository(db)
 
 			storage := utils.NewSupabaseStorage(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.SupabaseStorageBucket, cfg.MaxUploadSize)
@@ -47,11 +48,12 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			authService := services.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
 			companyService := services.NewCompanyService(companyRepo)
 			internshipService := services.NewInternshipService(internshipRepo, companyRepo, mappingRepo)
-			lifecycleService := services.NewLifecycleService(internshipRepo, logRepo, storage)
+			lifecycleService := services.NewLifecycleService(internshipRepo, logRepo, docRepo, storage)
 			docService := services.NewDocumentService(docRepo, internshipRepo, mappingRepo, storage)
 			logService := services.NewWeeklyLogService(logRepo, internshipRepo, mappingRepo, extRepo)
-			mappingService := services.NewMentorMappingService(mappingRepo, userRepo)
+			mappingService := services.NewMentorMappingService(mappingRepo, userRepo, internshipRepo)
 			mentorService := services.NewMentorService(mappingRepo, internshipRepo, logRepo)
+			tempService := services.NewTemporaryMentorService(tempRepo, mappingRepo, userRepo)
 			adminUserService := services.NewAdminUserService(userRepo)
 			analyticsService := services.NewAnalyticsService(analyticsRepo, internshipRepo)
 
@@ -62,6 +64,7 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			logHandler := handlers.NewWeeklyLogHandler(logService)
 			mappingHandler := handlers.NewMentorMappingHandler(mappingService)
 			mentorHandler := handlers.NewMentorHandler(mentorService)
+			tempHandler := handlers.NewTemporaryMentorHandler(tempService)
 			adminUserHandler := handlers.NewAdminUserHandler(adminUserService)
 			analyticsHandler := handlers.NewAnalyticsHandler(analyticsService)
 
@@ -74,7 +77,8 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			RegisterWeeklyLogRoutes(v1, logHandler, authMiddleware)
 			RegisterMentorMappingRoutes(v1, mappingHandler, authMiddleware)
 			RegisterMentorRoutes(v1, mentorHandler, authMiddleware)
-			RegisterAdminAndDashboardRoutes(v1, adminUserHandler, analyticsHandler, logHandler, authMiddleware)
+			RegisterTemporaryMentorRoutes(v1, tempHandler, authMiddleware)
+			RegisterAdminAndDashboardRoutes(v1, adminUserHandler, analyticsHandler, logHandler, internshipHandler, authMiddleware)
 		}
 	}
 

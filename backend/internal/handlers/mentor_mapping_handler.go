@@ -42,6 +42,16 @@ func (h *MentorMappingHandler) List(c *gin.Context) {
 	})
 }
 
+// ListOfferedUnassigned handles GET /api/v1/admin/mentor-mappings/unassigned-offered.
+func (h *MentorMappingHandler) ListOfferedUnassigned(c *gin.Context) {
+	items, err := h.mappingService.ListOfferedUnassigned()
+	if err != nil {
+		utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to retrieve offered unassigned students", "INTERNAL_ERROR")
+		return
+	}
+	utils.SuccessResponse(c, http.StatusOK, "Offered unassigned students retrieved", items)
+}
+
 // Create handles POST /api/v1/admin/mentor-mappings.
 func (h *MentorMappingHandler) Create(c *gin.Context) {
 	adminID, ok := middleware.GetAuthenticatedUserID(c)
@@ -62,7 +72,8 @@ func (h *MentorMappingHandler) Create(c *gin.Context) {
 		case errors.Is(err, repositories.ErrDuplicateActiveMapping):
 			utils.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT")
 		case errors.Is(err, services.ErrInvalidMentorAccount),
-			errors.Is(err, services.ErrInvalidStudentAccount):
+			errors.Is(err, services.ErrInvalidStudentAccount),
+			errors.Is(err, services.ErrStudentNotOffered):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
 		default:
 			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to create mentor mapping", "INTERNAL_ERROR")
@@ -100,7 +111,8 @@ func (h *MentorMappingHandler) Update(c *gin.Context) {
 		case errors.Is(err, repositories.ErrDuplicateActiveMapping):
 			utils.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT")
 		case errors.Is(err, services.ErrInvalidMentorAccount),
-			errors.Is(err, services.ErrInvalidStudentAccount):
+			errors.Is(err, services.ErrInvalidStudentAccount),
+			errors.Is(err, services.ErrStudentNotOffered):
 			utils.ErrorResponse(c, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
 		default:
 			utils.ErrorResponse(c, http.StatusInternalServerError, "Failed to update mentor mapping", "INTERNAL_ERROR")

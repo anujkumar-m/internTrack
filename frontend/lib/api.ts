@@ -65,6 +65,8 @@ export type Internship = {
   completed_at?: string
   cancelled_at?: string
   cancellation_reason?: string
+  offer_approval_status?: 'none' | 'pending' | 'approved' | 'rejected'
+  offer_review_remark?: string
   status: string
   created_at: string
   updated_at: string
@@ -124,6 +126,24 @@ export type WeeklyLogExtension = {
   created_at: string
   student?: BackendUser
   internship?: Internship
+}
+
+export type TemporaryMentorRequest = {
+  id: number
+  student_id: number
+  requesting_mentor_id?: number
+  temporary_mentor_id?: number
+  start_date: string
+  end_date: string
+  reason: string
+  request_status: 'pending' | 'approved' | 'rejected'
+  reviewed_by?: number
+  review_remark?: string
+  reviewed_at?: string
+  created_at: string
+  student?: BackendUser
+  requesting_mentor?: BackendUser
+  temporary_mentor?: BackendUser
 }
 
 export type Paginated<T> = {

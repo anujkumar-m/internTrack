@@ -24,6 +24,7 @@ type MentorMappingRepository interface {
 	Update(mapping *models.MentorMapping) error
 	SoftDelete(id uint64) error
 	ListAssignedStudents(mentorID uint64, search string, page, pageSize int) ([]models.User, int64, error)
+	ListOfferedUnassigned() ([]models.Internship, error)
 }
 
 type gormMentorMappingRepository struct {
@@ -43,7 +44,19 @@ func (r *gormMentorMappingRepository) IsMentorAssignedToStudent(mentorID, studen
 	if err != nil {
 		return false, err
 	}
-	return count > 0, nil
+	if count > 0 {
+		return true, nil
+	}
+
+	var tempCount int64
+	err = r.db.Model(&models.TemporaryMentorRequest{}).
+		Where("temporary_mentor_id = ? AND student_id = ? AND request_status = ? AND status = ? AND CURDATE() BETWEEN start_date AND end_date",
+			mentorID, studentID, models.TempRequestApproved, models.RecordStatusActive).
+		Count(&tempCount).Error
+	if err != nil {
+		return false, err
+	}
+	return tempCount > 0, nil
 }
 
 func (r *gormMentorMappingRepository) ListActive(page, pageSize int) ([]models.MentorMapping, int64, error) {
@@ -127,9 +140,11 @@ func (r *gormMentorMappingRepository) SoftDelete(id uint64) error {
 
 func (r *gormMentorMappingRepository) ListAssignedStudents(mentorID uint64, search string, page, pageSize int) ([]models.User, int64, error) {
 	query := r.db.Model(&models.User{}).
-		Joins("INNER JOIN mentor_mappings ON mentor_mappings.student_id = users.id").
-		Where("mentor_mappings.mentor_id = ? AND mentor_mappings.status = ? AND users.status = ?",
-			mentorID, models.RecordStatusActive, models.RecordStatusActive)
+		Where("users.status = ?", models.RecordStatusActive).
+		Where(`(
+			EXISTS (SELECT 1 FROM mentor_mappings mm WHERE mm.student_id = users.id AND mm.mentor_id = ? AND mm.status = ?)
+			OR EXISTS (SELECT 1 FROM temporary_mentor_requests tmr WHERE tmr.student_id = users.id AND tmr.temporary_mentor_id = ? AND tmr.request_status = ? AND tmr.status = ? AND CURDATE() BETWEEN tmr.start_date AND tmr.end_date)
+		)`, mentorID, models.RecordStatusActive, mentorID, models.TempRequestApproved, models.RecordStatusActive)
 
 	if s := strings.TrimSpace(search); s != "" {
 		like := "%" + s + "%"
@@ -154,4 +169,16 @@ func (r *gormMentorMappingRepository) ListAssignedStudents(mentorID uint64, sear
 		Limit(pageSize).
 		Find(&students).Error
 	return students, total, err
+}
+
+func (r *gormMentorMappingRepository) ListOfferedUnassigned() ([]models.Internship, error) {
+	var internships []models.Internship
+	err := r.db.Preload("Student").Preload("Company").
+		Where("internships.status = ?", models.RecordStatusActive).
+		Where("((internships.lifecycle_status = ? AND internships.offer_approval_status = ?) OR internships.lifecycle_status = ?)",
+			models.LifecycleOffered, models.OfferApprovalApproved, models.LifecycleJoined).
+		Where("NOT EXISTS (SELECT 1 FROM mentor_mappings mm WHERE mm.student_id = internships.student_id AND mm.status = ?)", models.RecordStatusActive).
+		Order("internships.offered_at DESC, internships.updated_at DESC").
+		Find(&internships).Error
+	return internships, err
 }
