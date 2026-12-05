@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"net/http"
+
 	"interntrack-backend/config"
 	"interntrack-backend/internal/handlers"
 	"interntrack-backend/internal/middleware"
@@ -26,6 +28,12 @@ func SetupRouter(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	router.Use(gin.Logger(), gin.Recovery(), middleware.SecurityAndCORSMiddleware(corsOrigin))
 
 	healthHandler := handlers.NewHealthHandler(db)
+	router.GET("/", func(c *gin.Context) {
+		utils.SuccessResponse(c, http.StatusOK, "InternTrack API is running", gin.H{
+			"health": "/health",
+			"api":    "/api/v1",
+		})
+	})
 	router.GET("/health", healthHandler.Check)
 
 	v1 := router.Group("/api/v1")
