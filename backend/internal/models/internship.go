@@ -45,6 +45,7 @@ type Internship struct {
 
 	Company *Company `gorm:"foreignKey:CompanyID" json:"company,omitempty"`
 	Student *User    `gorm:"foreignKey:StudentID" json:"student,omitempty"`
+	Mentor  *User    `gorm:"-" json:"mentor,omitempty"`
 }
 
 // TableName overrides the GORM table name.

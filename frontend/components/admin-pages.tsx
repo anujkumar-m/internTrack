@@ -276,11 +276,12 @@ export function AdminInternships() {
   const rows: ExplorerRow[] = stageFiltered.map(item => ({
     id: String(item.id),
     status: item.lifecycle_status,
-    searchText: `${item.student?.name || ''} ${item.student?.roll_number || ''} ${item.company?.name || ''} ${item.role_title}`,
+    searchText: `${item.student?.name || ''} ${item.student?.roll_number || ''} ${item.company?.name || ''} ${item.role_title} ${item.mentor?.name || ''}`,
     cells: [
       <span key="stu"><strong>{item.student?.name || `Student #${item.student_id}`}</strong>{item.student?.roll_number ? <><br/><small>{item.student.roll_number}</small></> : null}</span>,
       item.company?.name || `Company #${item.company_id}`,
       item.role_title,
+      item.mentor?.name || 'Unassigned',
       <span key="st">{item.lifecycle_status.toUpperCase()}{item.lifecycle_status === 'offered' && item.offer_approval_status ? <><br/><small>Offer: {item.offer_approval_status.toUpperCase()}</small></> : null}</span>,
       formatDate(item.start_date),
       formatDate(item.end_date),
@@ -318,7 +319,7 @@ export function AdminInternships() {
         <button type="button" className={`portal-button ${stageTab === 'offered_joined' ? 'primary' : 'secondary'}`} onClick={() => setStageTab('offered_joined')}>Offered / Joined ({offeredJoinedCount})</button>
         <button type="button" className={`portal-button ${stageTab === 'completed' ? 'primary' : 'secondary'}`} onClick={() => setStageTab('completed')}>Completed ({completedCount})</button>
       </div>
-      <DataExplorer available={!isLoading} loading={isLoading} rows={rows} searchLabel="Search students, roll numbers, companies or roles" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Student', 'Company', 'Role', 'Status', 'Start date', 'End date', 'Documents']} emptyTitle="No internship records" emptyDescription="No student internships match this stage."/>
+      <DataExplorer available={!isLoading} loading={isLoading} rows={rows} searchLabel="Search students, roll numbers, companies, roles, or mentors" statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Student', 'Company', 'Role', 'Mentor', 'Status', 'Start date', 'End date', 'Documents']} emptyTitle="No internship records" emptyDescription="No student internships match this stage."/>
     </Panel>
     <InternshipDocumentsModal internshipId={docModal?.id ?? null} title={docModal?.title} onClose={() => setDocModal(null)}/>
     <div className="assignment-grid" style={{ marginTop: '1.5rem' }}>

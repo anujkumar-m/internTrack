@@ -104,6 +104,7 @@ export type Internship = {
   updated_at: string
   company?: Company
   student?: BackendUser
+  mentor?: BackendUser
 }
 
 export type InternshipDocument = {

@@ -67,6 +67,7 @@ func (r *gormInternshipRepository) FindByID(id uint64) (*models.Internship, erro
 		}
 		return nil, err
 	}
+	r.attachAssignedMentors([]*models.Internship{&internship})
 	return &internship, nil
 }
 
@@ -120,6 +121,13 @@ func (r *gormInternshipRepository) ListByStudent(studentID uint64, filter Intern
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&internships).Error
+	if err == nil && len(internships) > 0 {
+		ptrs := make([]*models.Internship, len(internships))
+		for i := range internships {
+			ptrs[i] = &internships[i]
+		}
+		r.attachAssignedMentors(ptrs)
+	}
 	return internships, total, err
 }
 
@@ -173,6 +181,13 @@ func (r *gormInternshipRepository) ListAllAdmin(filter InternshipFilter) ([]mode
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&items).Error
+	if err == nil && len(items) > 0 {
+		ptrs := make([]*models.Internship, len(items))
+		for i := range items {
+			ptrs[i] = &items[i]
+		}
+		r.attachAssignedMentors(ptrs)
+	}
 	return items, total, err
 }
 
@@ -255,4 +270,46 @@ func (r *gormInternshipRepository) HasReachedOfferedStatus(studentID uint64) (bo
 		return false, err
 	}
 	return count > 0, nil
+}
+
+func (r *gormInternshipRepository) attachAssignedMentors(internships []*models.Internship) {
+	if len(internships) == 0 {
+		return
+	}
+	studentIDSet := make(map[uint64]struct{}, len(internships))
+	var studentIDs []uint64
+	for _, item := range internships {
+		if item == nil || item.StudentID == 0 {
+			continue
+		}
+		if _, seen := studentIDSet[item.StudentID]; !seen {
+			studentIDSet[item.StudentID] = struct{}{}
+			studentIDs = append(studentIDs, item.StudentID)
+		}
+	}
+	if len(studentIDs) == 0 {
+		return
+	}
+
+	var mappings []models.MentorMapping
+	if err := r.db.Preload("Mentor").
+		Where("student_id IN ? AND status = ?", studentIDs, models.RecordStatusActive).
+		Find(&mappings).Error; err != nil {
+		return
+	}
+
+	mentorByStudent := make(map[uint64]*models.User, len(mappings))
+	for i := range mappings {
+		if mappings[i].Mentor != nil && mappings[i].Mentor.Status == models.RecordStatusActive {
+			mentorByStudent[mappings[i].StudentID] = mappings[i].Mentor
+		}
+	}
+
+	for _, item := range internships {
+		if item != nil {
+			if m, ok := mentorByStudent[item.StudentID]; ok {
+				item.Mentor = m
+			}
+		}
+	}
 }

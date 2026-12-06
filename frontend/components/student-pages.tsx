@@ -112,10 +112,11 @@ export function StudentInternships() {
   const rows: ExplorerRow[] = (data?.items || []).map(item => ({
     id: String(item.id),
     status: item.lifecycle_status,
-    searchText: `${item.company?.name || ''} ${item.role_title}`,
+    searchText: `${item.company?.name || ''} ${item.role_title} ${item.mentor?.name || ''}`,
     cells: [
       <span key="role"><strong>{item.company?.name || `Company #${item.company_id}`}</strong><br/><small>{item.role_title}</small></span>,
       item.lifecycle_status.toUpperCase(),
+      item.mentor?.name || 'Not assigned',
       formatDate(item.start_date),
       formatDate(item.end_date),
       formatDate(item.updated_at),
@@ -126,7 +127,7 @@ export function StudentInternships() {
   return <>
     <PageIntro eyebrow="STUDENT WORKSPACE" title="My internships" description="A home for every opportunity, from application to completion." action={<PrimaryLink to={`${base}/internships/new`}><Plus size={16}/> Add internship</PrimaryLink>}/>
     <Panel title="All internships" subtitle="Your active internship records.">
-      <DataExplorer searchLabel="Search by company or role" available={!isLoading} loading={isLoading} rows={rows} statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Company & role', 'Status', 'Start date', 'End date', 'Last updated', 'Action']} emptyTitle="No internships yet" emptyDescription="Create your first internship record using the button above."/>
+      <DataExplorer searchLabel="Search by company, role, or mentor" available={!isLoading} loading={isLoading} rows={rows} statusOptions={['draft', 'applied', 'offered', 'joined', 'completed', 'cancelled']} headings={['Company & role', 'Status', 'Mentor', 'Start date', 'End date', 'Last updated', 'Action']} emptyTitle="No internships yet" emptyDescription="Create your first internship record using the button above."/>
     </Panel>
   </>
 }
@@ -257,6 +258,7 @@ export function InternshipDetails() {
         <Panel title="Internship information" subtitle="The essentials, in one place.">
           <DetailRow label="Company" value={internship.company?.name || `Company #${internship.company_id}`}/>
           <DetailRow label="Role" value={internship.role_title}/>
+          <DetailRow label="Assigned mentor" value={internship.mentor ? `${internship.mentor.name} (${internship.mentor.email})` : 'Not assigned yet'}/>
           <DetailRow label="Description" value={internship.description || '—'}/>
           <DetailRow label="Start date" value={formatDate(internship.start_date)}/>
           <DetailRow label="End date" value={formatDate(internship.end_date)}/>
