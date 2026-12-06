@@ -7,6 +7,7 @@ import { LoginPage } from '@/components/login-page'
 import { AuthProvider, useAuth } from '@/components/auth-context'
 import { authAdapter } from '@/lib/api'
 import { ProtectedRoute, RoleRoute } from '@/components/route-guards'
+import { SessionLoadingScreen } from '@/components/portal-parts'
 import { PortalFooter, PortalLayout, type PreviewRole } from '@/components/portal-layout'
 import { StudentDashboard, StudentInternships, InternshipDetails, StudentLogs, StudentDocuments } from '@/components/student-pages'
 import { InternshipForm, WeeklyLogForm } from '@/components/student-forms'
@@ -33,7 +34,7 @@ function WorkspacePage({ mode }: { mode: 'app' | 'preview' }) {
 
 function HomeRedirect() {
   const { status, user } = useAuth()
-  if (status === 'loading') return <div className="not-found" role="status">Checking your session…</div>
+  if (status === 'loading') return <SessionLoadingScreen/>
   if (status === 'authenticated' && user) return <Navigate to={`/app/${user.role}/dashboard`} replace />
   return <Navigate to="/login" replace />
 }
