@@ -1,16 +1,35 @@
-# InternTrack – API Demonstration Evidence
+# InternTrack – API Demonstration Evidence (`curl` & JSON)
 
-All examples below are derived from the implemented handlers and verified in the automated test suite (`backend/tests/stage8_e2e_security_test.go`).
+All endpoints are rooted at `http://localhost:8080/api/v1` (or your deployed Render URL + `/api/v1`).
 
-## 1. Successful Internship Creation (`201 Created`)
-**Request**: `POST /api/v1/internships` (`Authorization: Bearer <student_jwt>`)
+---
+
+## 1. Happy Path: Student Login (`200 OK`)
+```bash
+curl -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"student1@interntrack.edu","password":"Password123!"}'
+```
+**Response (`200`)**:
 ```json
 {
-  "company_id": 1,
-  "role_title": "Backend Go Intern",
-  "start_date": "2026-06-01",
-  "end_date": "2026-08-31"
+  "success": true,
+  "message": "Login successful",
+  "data": {
+    "token": "<student1_jwt>",
+    "user": { "id": 1, "name": "Aarav Sharma", "email": "student1@interntrack.edu", "role": "student" }
+  }
 }
+```
+
+---
+
+## 2. Student Creates an Internship in `draft` (`201 Created`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"company_id":1,"role_title":"Backend Go Intern","start_date":"2026-06-01","end_date":"2026-08-31"}'
 ```
 **Response (`201`)**:
 ```json
@@ -28,30 +47,68 @@ All examples below are derived from the implemented handlers and verified in the
 }
 ```
 
-## 2. Successful Lifecycle Transition (`200 OK`)
-**Request**: `POST /api/v1/internships/1/transition` (`Authorization: Bearer <student_jwt>`)
-```json
-{ "action": "apply" }
+---
+
+## 3. Student Applies (`draft -> applied`) (`200 OK`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/1/transition \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"apply"}'
 ```
 **Response (`200`)**:
 ```json
 {
   "success": true,
   "message": "Internship status updated successfully",
-  "data": {
-    "id": 1,
-    "lifecycle_status": "applied"
-  }
+  "data": { "id": 1, "lifecycle_status": "applied" }
 }
 ```
 
-## 3. Successful Weekly Log Submission (`201 Created`)
-**Request**: `POST /api/v1/internships/1/logs` (`Authorization: Bearer <student_jwt>`)
+---
+
+## 4. Student Records Offer with PDF (`applied -> offered`) + Admin Approval (`200 OK`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/1/transition \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -F "action=offer" \
+  -F "date=2026-05-15" \
+  -F "document=@offer-letter.pdf"
+```
+Admin approves the uploaded offer letter:
+```bash
+curl -X POST http://localhost:8080/api/v1/admin/internships/1/offer-review \
+  -H "Authorization: Bearer <admin1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve","remark":"Offer verified"}'
+```
+
+---
+
+## 5. Student Joins Internship (`offered -> joined`) (`200 OK`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/1/transition \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"join","date":"2026-06-01"}'
+```
+**Response (`200`)**:
 ```json
 {
-  "week_no": 1,
-  "work_summary": "Implemented REST endpoints and tests."
+  "success": true,
+  "message": "Internship status updated successfully",
+  "data": { "id": 1, "lifecycle_status": "joined" }
 }
+```
+
+---
+
+## 6. Student Submits Weekly Log (`201 Created`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/1/logs \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"week_no":1,"work_summary":"Implemented REST endpoints and tests."}'
 ```
 **Response (`201`)**:
 ```json
@@ -69,13 +126,14 @@ All examples below are derived from the implemented handlers and verified in the
 }
 ```
 
-## 4. Successful Mentor Review (`200 OK`)
-**Request**: `POST /api/v1/internships/logs/1/review` (`Authorization: Bearer <mentor_jwt>`)
-```json
-{
-  "action": "approve",
-  "remark": "Great first week!"
-}
+---
+
+## 7. Mentor Approves / Rejects Weekly Log (`200 OK`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/logs/1/review \
+  -H "Authorization: Bearer <mentor1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve","remark":"Great first week!"}'
 ```
 **Response (`200`)**:
 ```json
@@ -91,8 +149,14 @@ All examples below are derived from the implemented handlers and verified in the
 }
 ```
 
-## 5. IDOR Attempt Blocked (`403 Forbidden`)
-**Request**: `GET /api/v1/internships/1` (`Authorization: Bearer <student2_jwt>`)
+---
+
+## 8. IDOR Attempt Blocked (`403 Forbidden`)
+Student 2 tries to read, update, or transition Student 1's internship:
+```bash
+curl -X GET http://localhost:8080/api/v1/internships/1 \
+  -H "Authorization: Bearer <student2_jwt>"
+```
 **Response (`403`)**:
 ```json
 {
@@ -102,8 +166,34 @@ All examples below are derived from the implemented handlers and verified in the
 }
 ```
 
-## 6. Invalid Lifecycle Transition Blocked (`400 Bad Request`)
-**Request**: `POST /api/v1/internships/1/transition` on `joined` internship with `{ "action": "apply" }`
+---
+
+## 9. Unauthorized Mentor Review Blocked (`403 Forbidden`)
+Mentor 2 (not mapped to Student 1) tries to review Student 1's weekly log:
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/logs/1/review \
+  -H "Authorization: Bearer <mentor2_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve"}'
+```
+**Response (`403`)**:
+```json
+{
+  "success": false,
+  "message": "You are not authorized to review this weekly log",
+  "error": "FORBIDDEN"
+}
+```
+
+---
+
+## 10. Invalid Lifecycle Transition Blocked (`400 Bad Request`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/1/transition \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"apply"}'
+```
 **Response (`400`)**:
 ```json
 {
@@ -113,8 +203,15 @@ All examples below are derived from the implemented handlers and verified in the
 }
 ```
 
-## 7. Duplicate Weekly Log Blocked (`409 Conflict`)
-**Request**: `POST /api/v1/internships/1/logs` for already-submitted `week_no: 1`
+---
+
+## 11. Duplicate Weekly Log Blocked (`409 Conflict`)
+```bash
+curl -X POST http://localhost:8080/api/v1/internships/1/logs \
+  -H "Authorization: Bearer <student1_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"week_no":1,"work_summary":"Duplicate week 1"}'
+```
 **Response (`409`)**:
 ```json
 {
@@ -124,13 +221,26 @@ All examples below are derived from the implemented handlers and verified in the
 }
 ```
 
-## 8. Unauthorized API Blocked (`401 Unauthorized`)
-**Request**: `GET /api/v1/internships/1` (no `Authorization` header)
-**Response (`401`)**:
+---
+
+## 12. Soft-Delete & Deleted Record Hidden (`200 OK` -> `404 Not Found`)
+```bash
+curl -X DELETE http://localhost:8080/api/v1/internships/1 \
+  -H "Authorization: Bearer <admin1_jwt>"
+```
+**Response (`200`)**:
+```json
+{
+  "success": true,
+  "message": "Internship deleted successfully",
+  "data": null
+}
+```
+Subsequent `GET /api/v1/internships/1` returns `404`:
 ```json
 {
   "success": false,
-  "message": "Authentication token is required",
-  "error": "UNAUTHORIZED"
+  "message": "Internship not found",
+  "error": "NOT_FOUND"
 }
 ```
