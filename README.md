@@ -50,7 +50,6 @@ Colleges need structured placement-cell and faculty oversight over student inter
 │   │   ├── services/               # Ownership checks & lifecycle business rules
 │   │   └── utils/                  # JWT, bcrypt, ID parsing, Supabase PDF storage
 │   ├── migrations/complete_schema_and_seed.sql
-│   └── tests/audit_security_test.go
 ├── database/
 │   ├── schema.sql                  # Clean DDL schema
 │   └── seed.sql                    # Seed users (3/role), companies, mappings, sample logs
@@ -91,7 +90,7 @@ mysql -h <DB_HOST> -P <DB_PORT> -u <DB_USER> -p < "g:\IECC Project\database\seed
 ### Backend (`backend/.env` — copy from `backend/.env.local.example` or `backend/.env.production.example`)
 - `APP_PORT` (or `PORT` on Render, default `8080`), `APP_ENV` (`development` / `production`)
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_TLS` (`true` for TiDB Cloud)
-- `JWT_SECRET`, `JWT_EXPIRY` (default `24h`)
+- `JWT_SECRET`, `JWT_EXPIRY` (default `1h`)
 - `GOOGLE_CLIENT_ID` (optional, enables Google Sign-In via `GET /api/v1/auth/config` & `POST /api/v1/auth/google`)
 - `MAX_UPLOAD_SIZE` (default `5242880`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`
 - `CORS_ORIGIN` (comma-separated origins, e.g. `http://localhost:3000` or `https://your-app.vercel.app,https://*.vercel.app`)
@@ -122,7 +121,7 @@ Open `http://localhost:3000`.
 
 ## 9. Lifecycles & Security Implementation
 
-- **Authentication**: Password login (`POST /api/v1/auth/login`) and Google Sign-In (`POST /api/v1/auth/google`) issue HS256 JWTs (`user_id`, `role`, `exp`). All protected routes validate signature and expiry in `AuthMiddleware`.
+- **Authentication**: Password login (`POST /api/v1/auth/login`) and Google Sign-In (`POST /api/v1/auth/google`) issue HS256 JWTs (`user_id`, `role`, `exp`, default `1h`). All protected routes validate signature and expiry in `AuthMiddleware`, and the frontend automatically logs out and redirects to `/login` on `401`, JWT expiration, or 1 hour of inactivity.
 - **Ownership & IDOR Protection**: `user_id`, `student_id`, and `reviewed_by` are never accepted from request bodies; services verify `internship.StudentID == callerID` or `IsMentorAssignedToStudent(callerID, studentID)`.
 - **Internship Lifecycle**: `draft → applied → offered → joined → completed`, plus `* → cancelled` (blocked from `completed`). `PUT /internships/:id` only edits content in `draft`/`applied` and never accepts `lifecycle_status`.
 - **Weekly Logs**: Allowed only in `joined` status; `(internship_id, active_week)` uniqueness prevents duplicates (`409`); conditional `ReviewLog` update prevents double-approve/double-reject (`409`); rejected logs can be resubmitted via `PUT /api/v1/logs/:id`.

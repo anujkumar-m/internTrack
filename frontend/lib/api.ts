@@ -8,6 +8,24 @@ export const api = axios.create({
   timeout: 15000,
 })
 
+export const UNAUTHORIZED_EVENT = 'interntrack:unauthorized'
+
+export function getTokenExpirationMs(): number | null {
+  if (typeof window === 'undefined') return null
+  const token = window.localStorage.getItem(TOKEN_STORAGE_KEY)
+  if (!token) return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const payload = JSON.parse(window.atob(padded)) as { exp?: number }
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
+
 api.interceptors.request.use(config => {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null
   if (token) {
@@ -15,6 +33,20 @@ api.interceptors.request.use(config => {
   }
   return config
 })
+
+api.interceptors.response.use(
+  response => response,
+  error => {
+    if (typeof window !== 'undefined' && axios.isAxiosError(error) && error.response?.status === 401) {
+      const reqUrl = String(error.config?.url || '')
+      if (!reqUrl.includes('/auth/login') && !reqUrl.includes('/auth/google')) {
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY)
+        window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT))
+      }
+    }
+    return Promise.reject(error)
+  },
+)
 
 export type ApiEnvelope<T> = {
   success: boolean

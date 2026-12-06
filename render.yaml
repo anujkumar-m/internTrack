@@ -14,7 +14,7 @@ services:
       - key: DB_TLS
         value: "true"
       - key: JWT_EXPIRY
-        value: 24h
+        value: 1h
       - key: MAX_UPLOAD_SIZE
         value: "5242880"
       - key: DB_HOST

@@ -94,7 +94,7 @@ func Load() (*Config, error) {
 
 	rawJWTExpiry := strings.TrimSpace(os.Getenv("JWT_EXPIRY"))
 	if rawJWTExpiry == "" {
-		rawJWTExpiry = "24h"
+		rawJWTExpiry = "1h"
 	}
 	jwtExpiry, err := time.ParseDuration(rawJWTExpiry)
 	if err != nil || jwtExpiry <= 0 {
