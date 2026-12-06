@@ -39,6 +39,7 @@ type Internship struct {
 	OfferReviewedBy     *uint64    `json:"offer_reviewed_by,omitempty"`
 	OfferReviewRemark   *string    `gorm:"type:text" json:"offer_review_remark,omitempty"`
 	OfferReviewedAt     *time.Time `json:"offer_reviewed_at,omitempty"`
+	MentorUserID        *uint64    `json:"mentor_user_id,omitempty"`
 	Status              string     `gorm:"type:char(1);not null;default:'1'" json:"status"`
 	CreatedAt           time.Time  `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt           time.Time  `gorm:"autoUpdateTime" json:"updated_at"`

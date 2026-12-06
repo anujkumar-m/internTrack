@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"interntrack-backend/internal/models"
+
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -40,6 +42,12 @@ func ConnectDatabase(cfg *Config) (*gorm.DB, error) {
 
 	if err := sqlDB.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ping MySQL database: %w", err)
+	}
+
+	if !db.Migrator().HasColumn(&models.Internship{}, "mentor_user_id") {
+		if err := db.Migrator().AddColumn(&models.Internship{}, "mentor_user_id"); err != nil {
+			return nil, fmt.Errorf("failed to add mentor_user_id column: %w", err)
+		}
 	}
 
 	slog.Info("MySQL database connected",

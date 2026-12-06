@@ -37,6 +37,7 @@ type InternshipRepository interface {
 	ListByStudent(studentID uint64, filter InternshipFilter) ([]models.Internship, int64, error)
 	ListAllAdmin(filter InternshipFilter) ([]models.Internship, int64, error)
 	Update(internship *models.Internship) error
+	AssignMentor(internshipID, mentorID uint64) error
 	SoftDelete(id uint64) error
 	TransitionLifecycle(id uint64, expectedStatus string, updates map[string]interface{}) (*models.Internship, error)
 	ReviewOffer(id uint64, updates map[string]interface{}) (*models.Internship, error)
@@ -195,6 +196,19 @@ func (r *gormInternshipRepository) Update(internship *models.Internship) error {
 	return r.db.Save(internship).Error
 }
 
+func (r *gormInternshipRepository) AssignMentor(internshipID, mentorID uint64) error {
+	res := r.db.Model(&models.Internship{}).
+		Where("id = ? AND status = ?", internshipID, models.RecordStatusActive).
+		Update("mentor_user_id", mentorID)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrInternshipNotFound
+	}
+	return nil
+}
+
 func (r *gormInternshipRepository) SoftDelete(id uint64) error {
 	return r.db.Model(&models.Internship{}).
 		Where("id = ? AND status = ?", id, models.RecordStatusActive).
@@ -276,38 +290,35 @@ func (r *gormInternshipRepository) attachAssignedMentors(internships []*models.I
 	if len(internships) == 0 {
 		return
 	}
-	studentIDSet := make(map[uint64]struct{}, len(internships))
-	var studentIDs []uint64
+	mentorIDSet := make(map[uint64]struct{}, len(internships))
+	var mentorIDs []uint64
 	for _, item := range internships {
-		if item == nil || item.StudentID == 0 {
+		if item == nil || item.MentorUserID == nil || *item.MentorUserID == 0 {
 			continue
 		}
-		if _, seen := studentIDSet[item.StudentID]; !seen {
-			studentIDSet[item.StudentID] = struct{}{}
-			studentIDs = append(studentIDs, item.StudentID)
+		if _, seen := mentorIDSet[*item.MentorUserID]; !seen {
+			mentorIDSet[*item.MentorUserID] = struct{}{}
+			mentorIDs = append(mentorIDs, *item.MentorUserID)
 		}
 	}
-	if len(studentIDs) == 0 {
+	if len(mentorIDs) == 0 {
 		return
 	}
 
-	var mappings []models.MentorMapping
-	if err := r.db.Preload("Mentor").
-		Where("student_id IN ? AND status = ?", studentIDs, models.RecordStatusActive).
-		Find(&mappings).Error; err != nil {
+	var mentors []models.User
+	if err := r.db.Where("id IN ? AND status = ?", mentorIDs, models.RecordStatusActive).
+		Find(&mentors).Error; err != nil {
 		return
 	}
 
-	mentorByStudent := make(map[uint64]*models.User, len(mappings))
-	for i := range mappings {
-		if mappings[i].Mentor != nil && mappings[i].Mentor.Status == models.RecordStatusActive {
-			mentorByStudent[mappings[i].StudentID] = mappings[i].Mentor
-		}
+	mentorByID := make(map[uint64]*models.User, len(mentors))
+	for i := range mentors {
+		mentorByID[mentors[i].ID] = &mentors[i]
 	}
 
 	for _, item := range internships {
-		if item != nil {
-			if m, ok := mentorByStudent[item.StudentID]; ok {
+		if item != nil && item.MentorUserID != nil {
+			if m, ok := mentorByID[*item.MentorUserID]; ok {
 				item.Mentor = m
 			}
 		}

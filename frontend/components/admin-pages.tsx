@@ -634,7 +634,7 @@ export function UserDetails() {
 export function AdminAssignments() {
   const queryClient = useQueryClient()
   const [mentorId, setMentorId] = useState('')
-  const [studentId, setStudentId] = useState('')
+  const [selectedInternshipId, setSelectedInternshipId] = useState('')
   const [offeredMentors, setOfferedMentors] = useState<Record<number, string>>({})
 
   const { data: mentorsData } = useQuery({
@@ -651,15 +651,16 @@ export function AdminAssignments() {
   })
 
   const assignMutation = useMutation({
-    mutationFn: async (payload: { mentor_id: number; student_id: number }) => {
+    mutationFn: async (payload: { mentor_id: number; student_id: number; internship_id?: number }) => {
       await api.post('/admin/mentor-mappings', payload)
     },
     onSuccess: async () => {
-      toast.success('Mentor assigned to student.')
+      toast.success('Mentor assigned to internship.')
       setMentorId('')
-      setStudentId('')
+      setSelectedInternshipId('')
       await queryClient.invalidateQueries({ queryKey: ['admin-mentor-mappings'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-offered-unassigned'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-internships'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
     },
     onError: err => toast.error(getApiError(err, 'Failed to assign mentor.')),
@@ -673,6 +674,7 @@ export function AdminAssignments() {
       toast.success('Mentor assignment removed.')
       await queryClient.invalidateQueries({ queryKey: ['admin-mentor-mappings'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-offered-unassigned'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-internships'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
     },
     onError: err => toast.error(getApiError(err, 'Failed to remove assignment.')),
@@ -680,8 +682,9 @@ export function AdminAssignments() {
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!mentorId || !studentId) { toast.error('Select both a mentor and a student.'); return }
-    assignMutation.mutate({ mentor_id: Number(mentorId), student_id: Number(studentId) })
+    const target = (offeredUnassigned || []).find(item => String(item.id) === selectedInternshipId)
+    if (!mentorId || !target) { toast.error('Select both a mentor and an offered internship.'); return }
+    assignMutation.mutate({ mentor_id: Number(mentorId), student_id: target.student_id, internship_id: target.id })
   }
 
   const mentors = mentorsData?.items || []
@@ -695,11 +698,11 @@ export function AdminAssignments() {
       item.role_title,
       formatDate(item.offered_at || item.updated_at),
       <div key="assign" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-        <select className="portal-input" value={offeredMentors[item.student_id] || ''} onChange={e => setOfferedMentors(prev => ({ ...prev, [item.student_id]: e.target.value }))}>
+        <select className="portal-input" value={offeredMentors[item.id] || ''} onChange={e => setOfferedMentors(prev => ({ ...prev, [item.id]: e.target.value }))}>
           <option value="">Select mentor</option>
           {mentors.map(m => <option key={m.id} value={String(m.id)}>{m.name}</option>)}
         </select>
-        <button type="button" className="portal-button primary" disabled={!offeredMentors[item.student_id] || assignMutation.isPending} onClick={() => assignMutation.mutate({ mentor_id: Number(offeredMentors[item.student_id]), student_id: item.student_id })}>
+        <button type="button" className="portal-button primary" disabled={!offeredMentors[item.id] || assignMutation.isPending} onClick={() => assignMutation.mutate({ mentor_id: Number(offeredMentors[item.id]), student_id: item.student_id, internship_id: item.id })}>
           {assignMutation.isPending ? <><Loader2 size={14} className="spin-icon"/> Assigning…</> : 'Assign'}
         </button>
       </div>,
@@ -707,12 +710,12 @@ export function AdminAssignments() {
   }))
 
   return <>
-    <PageIntro eyebrow="ADMIN WORKSPACE" title="Mentor assignments" description="Connect students with the mentors supporting their progress."/>
-    <Panel title="Offered students needing a mentor" subtitle="Students with an active offer who do not yet have a mentor assigned." className="portal-single-panel">
-      <DataExplorer available={!loadingOffered} loading={loadingOffered} rows={offeredRows} searchLabel="Search offered students" headings={['Student', 'Roll number', 'Company', 'Role', 'Offered date', 'Assign mentor']} emptyTitle="All offered students have mentors" emptyDescription="Students who reach offered status without a mentor will appear here."/>
+    <PageIntro eyebrow="ADMIN WORKSPACE" title="Mentor assignments" description="Connect students with the mentors supporting each approved internship offer."/>
+    <Panel title="Offered internships needing a mentor" subtitle="Approved offer internships (including new company offers for existing students) awaiting a mentor assignment." className="portal-single-panel">
+      <DataExplorer available={!loadingOffered} loading={loadingOffered} rows={offeredRows} searchLabel="Search offered internships" headings={['Student', 'Roll number', 'Company', 'Role', 'Offered date', 'Assign mentor']} emptyTitle="All offered internships have mentors" emptyDescription="Internships with approved offers awaiting a mentor will appear here."/>
     </Panel>
     <div className="assignment-grid" style={{ marginTop: '1.5rem' }}>
-      <Panel title="Create an assignment" subtitle="Choose a mentor and a student.">
+      <Panel title="Create an assignment" subtitle="Choose a mentor and an offered internship.">
         <form className="portal-form single" onSubmit={submit}>
           <Field label="Mentor">
             <select className="portal-input" value={mentorId} onChange={e => setMentorId(e.target.value)}>
@@ -720,12 +723,12 @@ export function AdminAssignments() {
               {mentors.map(m => <option key={m.id} value={String(m.id)}>{m.name} ({m.email})</option>)}
             </select>
           </Field>
-          <Field label="Student (offered or later only)">
-            <select className="portal-input" value={studentId} onChange={e => setStudentId(e.target.value)}>
-              <option value="">Select an offered student</option>
+          <Field label="Student internship (approved offer)">
+            <select className="portal-input" value={selectedInternshipId} onChange={e => setSelectedInternshipId(e.target.value)}>
+              <option value="">Select an offered internship</option>
               {(offeredUnassigned || []).map(item => (
-                <option key={item.student_id} value={String(item.student_id)}>
-                  {item.student?.name || `Student #${item.student_id}`} ({item.student?.roll_number || item.company?.name || 'Offered'})
+                <option key={item.id} value={String(item.id)}>
+                  {item.student?.name || `Student #${item.student_id}`} — {item.company?.name || `Company #${item.company_id}`} ({item.role_title})
                 </option>
               ))}
             </select>

@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS internships (
     offer_reviewed_by BIGINT UNSIGNED NULL,
     offer_review_remark TEXT NULL,
     offer_reviewed_at TIMESTAMP NULL,
+    mentor_user_id BIGINT UNSIGNED NULL,
     status CHAR(1) NOT NULL DEFAULT '1' COMMENT '1 = active, 0 = soft-deleted',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

@@ -15,8 +15,9 @@ var (
 
 // MentorMappingInput holds the fields for creating or updating a mentor-student assignment.
 type MentorMappingInput struct {
-	MentorID  uint64 `json:"mentor_id" binding:"required,gt=0"`
-	StudentID uint64 `json:"student_id" binding:"required,gt=0"`
+	MentorID     uint64 `json:"mentor_id" binding:"required,gt=0"`
+	StudentID    uint64 `json:"student_id" binding:"required,gt=0"`
+	InternshipID uint64 `json:"internship_id"`
 }
 
 // MentorMappingService defines admin operations for managing mentor-student assignments.
@@ -56,8 +57,24 @@ func (s *mentorMappingService) CreateMapping(adminID uint64, input MentorMapping
 		return nil, err
 	}
 
+	if input.InternshipID > 0 {
+		internship, err := s.internshipRepo.FindByID(input.InternshipID)
+		if err != nil {
+			return nil, err
+		}
+		if internship.StudentID != input.StudentID {
+			return nil, ErrInvalidStudentAccount
+		}
+		if err := s.internshipRepo.AssignMentor(input.InternshipID, input.MentorID); err != nil {
+			return nil, err
+		}
+	}
+
 	existing, err := s.mappingRepo.FindActiveByStudent(input.StudentID)
 	if err == nil && existing != nil {
+		if input.InternshipID > 0 {
+			return s.mappingRepo.FindByID(existing.ID)
+		}
 		return nil, repositories.ErrDuplicateActiveMapping
 	}
 	if err != nil && !errors.Is(err, repositories.ErrMappingNotFound) {
@@ -71,6 +88,11 @@ func (s *mentorMappingService) CreateMapping(adminID uint64, input MentorMapping
 		Status:     models.RecordStatusActive,
 	}
 	if err := s.mappingRepo.Create(mapping); err != nil {
+		if input.InternshipID > 0 && errors.Is(err, repositories.ErrDuplicateActiveMapping) {
+			if existing, findErr := s.mappingRepo.FindActiveByStudent(input.StudentID); findErr == nil {
+				return s.mappingRepo.FindByID(existing.ID)
+			}
+		}
 		return nil, err
 	}
 	return s.mappingRepo.FindByID(mapping.ID)

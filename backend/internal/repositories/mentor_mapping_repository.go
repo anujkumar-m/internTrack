@@ -48,6 +48,17 @@ func (r *gormMentorMappingRepository) IsMentorAssignedToStudent(mentorID, studen
 		return true, nil
 	}
 
+	var internCount int64
+	err = r.db.Model(&models.Internship{}).
+		Where("mentor_user_id = ? AND student_id = ? AND status = ?", mentorID, studentID, models.RecordStatusActive).
+		Count(&internCount).Error
+	if err != nil {
+		return false, err
+	}
+	if internCount > 0 {
+		return true, nil
+	}
+
 	var tempCount int64
 	err = r.db.Model(&models.TemporaryMentorRequest{}).
 		Where("temporary_mentor_id = ? AND student_id = ? AND request_status = ? AND status = ? AND CURDATE() BETWEEN start_date AND end_date",
@@ -177,7 +188,7 @@ func (r *gormMentorMappingRepository) ListOfferedUnassigned() ([]models.Internsh
 		Where("internships.status = ?", models.RecordStatusActive).
 		Where("((internships.lifecycle_status = ? AND internships.offer_approval_status = ?) OR internships.lifecycle_status = ?)",
 			models.LifecycleOffered, models.OfferApprovalApproved, models.LifecycleJoined).
-		Where("NOT EXISTS (SELECT 1 FROM mentor_mappings mm WHERE mm.student_id = internships.student_id AND mm.status = ?)", models.RecordStatusActive).
+		Where("internships.mentor_user_id IS NULL").
 		Order("internships.offered_at DESC, internships.updated_at DESC").
 		Find(&internships).Error
 	return internships, err
