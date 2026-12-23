@@ -79,8 +79,8 @@ Colleges need structured placement-cell and faculty oversight over student inter
 Run `database/schema.sql` followed by `database/seed.sql` (or run `backend/migrations/complete_schema_and_seed.sql` in one step):
 
 ```powershell
-mysql -h <DB_HOST> -P <DB_PORT> -u <DB_USER> -p < "g:\IECC Project\database\schema.sql"
-mysql -h <DB_HOST> -P <DB_PORT> -u <DB_USER> -p < "g:\IECC Project\database\seed.sql"
+mysql -h <DB_HOST> -P <DB_PORT> -u <DB_USER> -p < "g: database\schema.sql"
+mysql -h <DB_HOST> -P <DB_PORT> -u <DB_USER> -p < "g: database\seed.sql"
 ```
 
 ---
@@ -104,14 +104,14 @@ mysql -h <DB_HOST> -P <DB_PORT> -u <DB_USER> -p < "g:\IECC Project\database\seed
 
 ### Backend
 ```powershell
-cd "g:\IECC Project\backend"
+cd "g: backend"
 go run ./cmd/api
 ```
 Verify health at `http://localhost:8080/health`.
 
 ### Frontend
 ```powershell
-cd "g:\IECC Project\frontend"
+cd "g: frontend"
 npm install
 npm run dev
 ```
@@ -157,13 +157,13 @@ See [docs/api-demos.md](docs/api-demos.md) for full `curl` / HTTP request and re
 
 ```powershell
 # Backend formatting, static analysis, and automated security/workflow tests
-cd "g:\IECC Project\backend"
+cd "g: backend"
 gofmt -w .
 go vet ./...
 go test -v ./...
 
 # Frontend type-check, production build, and ESLint
-cd "g:\IECC Project\frontend"
+cd "g: frontend"
 npm run build
 npm run lint
 ```
